@@ -1,0 +1,11 @@
+{
+  "heels_step": {
+    "subtitle": "subtitles.ysmbody.heels_step",
+    "sounds": [
+      "ysmbody:heels_step_1",
+      "ysmbody:heels_step_2",
+      "ysmbody:heels_step_3",
+      "ysmbody:heels_step_4"
+    ]
+  }
+}
