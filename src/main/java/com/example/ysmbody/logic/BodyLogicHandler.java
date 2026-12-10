@@ -1017,10 +1017,21 @@ public class BodyLogicHandler {
         // 处于无法离体状态时受到非本人投掷的人格排泄/恶作剧人格排泄药水影响，不发送“药水好像对这具身体没有作用”提示
         if (inst.getEffect().equals(YsmBodyMod.EXCRETION_EFFECT) || inst.getEffect().equals(YsmBodyMod.PRANK_EXCRETION_EFFECT)) {
             boolean selfCaused = false;
-            if (event.getEffectSource() instanceof net.minecraft.world.entity.projectile.ThrownPotion thrown) {
+            net.minecraft.world.entity.Entity directSource = null;
+            try {
+                var m = event.getClass().getMethod("getEffectSource");
+                Object res = m.invoke(event);
+                if (res instanceof net.minecraft.world.entity.Entity ent) {
+                    directSource = ent;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (directSource instanceof net.minecraft.world.entity.projectile.ThrownPotion thrown) {
                 selfCaused = player.equals(thrown.getOwner());
-            } else if (event.getEffectSource() instanceof net.minecraft.world.entity.AreaEffectCloud cloud) {
+            } else if (directSource instanceof net.minecraft.world.entity.AreaEffectCloud cloud) {
                 selfCaused = player.equals(cloud.getOwner());
+            } else if (directSource != null) {
+                selfCaused = player.equals(directSource);
             }
             if (cannotLeaveBody(player) && selfCaused) {
                 player.sendSystemMessage(Component.translatable("message.ysmbody.excretion_cursed_ineffective").withStyle(ChatFormatting.DARK_PURPLE));
