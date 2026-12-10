@@ -39,4 +39,8 @@ public class ClientPayloadBridge {
     public static void handleOpenUniversalTeleporter(OpenUniversalTeleporterPayload payload, IPayloadContext context) {
         ClientPacketHandler.handleOpenUniversalTeleporter(payload, context);
     }
+
+    public static void handleOpenLewdnessTotem(OpenLewdnessTotemPayload payload, IPayloadContext context) {
+        ClientPacketHandler.handleOpenLewdnessTotem(payload, context);
+    }
 }

@@ -29,7 +29,7 @@ public class ChastityKeyItem extends Item {
         return fresh;
     }
 
-    public static boolean canUnlock(ItemStack keyStack, String lockKeyId) {
+    public static boolean canUseWithLock(ItemStack keyStack, String lockKeyId) {
         if (keyStack == null || !keyStack.is(YsmBodyMod.CHASTITY_KEY.get())) return false;
         if (lockKeyId == null || lockKeyId.isEmpty()) return true;
         String kId = getKeyId(keyStack);
@@ -40,7 +40,7 @@ public class ChastityKeyItem extends Item {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         String id = getKeyId(stack);
         if (id.isEmpty()) {
-            tooltip.add(Component.literal("§7通用/未绑定贞操带钥匙（首次解锁后将绑定对应粉色贞操带）"));
+            tooltip.add(Component.literal("§7通用/未绑定贞操带钥匙（首次上锁/解锁后将绑定对应粉色贞操带）"));
         } else {
             String shortId = id.length() >= 8 ? id.substring(0, 8).toUpperCase() : id.toUpperCase();
             tooltip.add(Component.literal("§d贞操带钥匙编号: §f" + shortId));

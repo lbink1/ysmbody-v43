@@ -125,6 +125,7 @@
     "tooltip.ysmbody.saintess_potion_hint": "饮用后将当前穿戴身体的淫乱度彻底净化归零",
     "item.ysmbody.chastity_lock": "粉色贞操带",
     "item.ysmbody.chastity_key": "贞操带钥匙",
-    "tooltip.ysmbody.chastity_lock_hint": "佩戴粉色贞操带时高潮I不生效、高潮II变I且时间减半并储存(上限5分钟, 超限原地高潮); 仅贞操带钥匙可解除",
-    "tooltip.ysmbody.chastity_key_hint": "右键解除粉色贞操带，立即触发高潮II并释放全部储存的高潮时间"
+    "tooltip.ysmbody.chastity_lock_hint": "佩戴粉色贞操带时高潮I不生效、高潮II变I且时间减半并储存(上限5分钟, 超限原地高潮); 未上锁可主动穿脱，锁上后需钥匙解锁，体内玩具不可取出",
+    "tooltip.ysmbody.chastity_key_hint": "右键对已穿戴贞操带执行上锁/解锁（解锁后贞操带以未上锁状态留在体内，并立即触发高潮II释放储存时间）",
+    "item.ysmbody.lewdness_totem": "淫乱图腾"
 }

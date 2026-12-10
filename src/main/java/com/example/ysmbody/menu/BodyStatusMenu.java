@@ -2,9 +2,11 @@ package com.example.ysmbody.menu;
 
 import com.example.ysmbody.YsmBodyMod;
 import com.example.ysmbody.data.BodyContents;
+import com.example.ysmbody.data.ChastityLockData;
 import com.example.ysmbody.data.PlayerBodyAttachment;
 import com.example.ysmbody.data.RemoteEggData;
 import com.example.ysmbody.item.AphrodisiacCharmItem;
+import com.example.ysmbody.item.ChastityLockItem;
 import com.example.ysmbody.item.ClarityCharmItem;
 import com.example.ysmbody.entity.HollowBodyEntity;
 import com.example.ysmbody.logic.BodyLogicHandler;
@@ -21,6 +23,8 @@ import net.minecraft.world.item.ItemStack;
 public class BodyStatusMenu extends AbstractContainerMenu {
     private final Player player;
     private final SimpleContainer specialContainer;
+    private final SimpleContainer creativeBodyContainer;
+    private boolean syncingCreativeBody = false;
 
     public BodyStatusMenu(int containerId, Inventory playerInv) {
         super(YsmBodyMod.BODY_STATUS_MENU.get(), containerId);
@@ -30,6 +34,13 @@ public class BodyStatusMenu extends AbstractContainerMenu {
             public void setChanged() {
                 super.setChanged();
                 saveSpecialSlotToBody();
+            }
+        };
+        this.creativeBodyContainer = new SimpleContainer(1) {
+            @Override
+            public void setChanged() {
+                super.setChanged();
+                saveCreativeBodySlot();
             }
         };
 
@@ -47,9 +58,12 @@ public class BodyStatusMenu extends AbstractContainerMenu {
                     this.specialContainer.setItem(2, contents.chastitySlot().copy());
                 }
             }
+            if (player.getAbilities().instabuild) {
+                this.creativeBodyContainer.setItem(0, att.getEquippedBody().copy());
+            }
         }
 
-        // Slot 0: 玩具栏 (x=76, y=68)
+        // Slot 0: 玩具栏 (x=76, y=68) — 只要穿戴贞操带，无论是否上锁都无法取出玩具
         this.addSlot(new Slot(this.specialContainer, 0, 76, 68) {
             @Override
             public boolean mayPlace(ItemStack stack) {
@@ -62,6 +76,7 @@ public class BodyStatusMenu extends AbstractContainerMenu {
             public boolean mayPickup(Player p) {
                 PlayerBodyAttachment curAtt = p.getData(YsmBodyMod.PLAYER_BODY);
                 if (!curAtt.hasBody()) return false;
+                if (hasChastityEquipped(p)) return false;
                 return !isSpecialSlotLocked(p, this.getItem());
             }
 
@@ -93,7 +108,7 @@ public class BodyStatusMenu extends AbstractContainerMenu {
             }
         });
 
-        // Slot 2: 贞操带栏 (x=148, y=68)
+        // Slot 2: 贞操带栏 (x=148, y=68) — 未上锁可主动穿脱，锁上后不可主动穿脱
         this.addSlot(new Slot(this.specialContainer, 2, 148, 68) {
             @Override
             public boolean mayPlace(ItemStack stack) {
@@ -106,7 +121,7 @@ public class BodyStatusMenu extends AbstractContainerMenu {
             public boolean mayPickup(Player p) {
                 PlayerBodyAttachment curAtt = p.getData(YsmBodyMod.PLAYER_BODY);
                 if (!curAtt.hasBody()) return false;
-                return !isSpecialSlotLocked(p, this.getItem());
+                return !isChastityLocked(this.getItem());
             }
 
             @Override
@@ -115,14 +130,37 @@ public class BodyStatusMenu extends AbstractContainerMenu {
             }
         });
 
-        // Player Inventory (3 rows of 9) -> aligned at x=40, y=112 in 240x194 panel
+        // Slot 3: 创造模式专属身体栏位 (x=21, y=25, 仅创造模式可交互)
+        this.addSlot(new Slot(this.creativeBodyContainer, 0, 21, 25) {
+            @Override
+            public boolean isActive() {
+                return player.getAbilities().instabuild;
+            }
+
+            @Override
+            public boolean mayPlace(ItemStack stack) {
+                return player.getAbilities().instabuild && !stack.isEmpty() && stack.is(YsmBodyMod.BODY_SHELL.get());
+            }
+
+            @Override
+            public boolean mayPickup(Player p) {
+                return p.getAbilities().instabuild;
+            }
+
+            @Override
+            public int getMaxStackSize() {
+                return 1;
+            }
+        });
+
+        // Player Inventory (3 rows of 9) -> slots 4..30
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 this.addSlot(new Slot(playerInv, col + row * 9 + 9, 40 + col * 18, 112 + row * 18));
             }
         }
 
-        // Player Hotbar (9 slots) -> aligned at x=40, y=170
+        // Player Hotbar (9 slots) -> slots 31..39
         for (int col = 0; col < 9; col++) {
             this.addSlot(new Slot(playerInv, col, 40 + col * 18, 170));
         }
@@ -147,12 +185,29 @@ public class BodyStatusMenu extends AbstractContainerMenu {
         return id.contains("chastity");
     }
 
+    public static boolean isChastityLocked(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (stack.is(YsmBodyMod.CHASTITY_LOCK.get())) {
+            ChastityLockData d = ChastityLockItem.getData(stack);
+            return d.locked();
+        }
+        return false;
+    }
+
+    public static boolean hasChastityEquipped(Player p) {
+        if (p == null) return false;
+        var att = p.getData(YsmBodyMod.PLAYER_BODY);
+        if (!att.hasBody()) return false;
+        var c = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+        return c != null && isChastityAccessory(c.chastitySlot());
+    }
+
     public static boolean hasChastityLockEquipped(Player p) {
         if (p == null) return false;
         var att = p.getData(YsmBodyMod.PLAYER_BODY);
         if (!att.hasBody()) return false;
         var c = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
-        return c != null && !c.chastitySlot().isEmpty() && c.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get());
+        return c != null && !c.chastitySlot().isEmpty() && isChastityLocked(c.chastitySlot());
     }
 
     public static boolean isSpecialAccessory(ItemStack stack) {
@@ -161,11 +216,11 @@ public class BodyStatusMenu extends AbstractContainerMenu {
 
     public static boolean isSpecialSlotLocked(Player p, ItemStack stack) {
         if (stack.isEmpty()) return false;
-        if (stack.is(YsmBodyMod.CHASTITY_LOCK.get())) {
-            return true; // 只有贞操锁钥匙才能解除贞操锁
+        if (isChastityAccessory(stack)) {
+            return isChastityLocked(stack);
         }
-        if (hasChastityLockEquipped(p)) {
-            return true; // 装备着贞操锁时，另一个特殊栏位的物品无法拆卸
+        if (isToyAccessory(stack) && hasChastityEquipped(p)) {
+            return true; // 无论是否锁上贞操带都无法将体内的小玩具取出
         }
         if (p != null && (BodyLogicHandler.isWearingHollowBody(p)
                 || HollowBodyEntity.isBrainwashLeggings(p.getItemBySlot(EquipmentSlot.LEGS)))) {
@@ -176,13 +231,33 @@ public class BodyStatusMenu extends AbstractContainerMenu {
             return data != null && data.locked();
         }
         if (stack.getItem() instanceof AphrodisiacCharmItem charm && charm.isForced()) {
-            // Forced aphrodisiac charm can only be removed by self if holding Mystic Totem in offhand
             return p == null || !p.getOffhandItem().is(YsmBodyMod.MYSTIC_TOTEM.get()) || !YsmBodyMod.isValidNewTotem(p.getOffhandItem());
         }
         if (p != null && BodyLogicHandler.getBodyLewdnessLevel(p) >= 30 && !BodyLogicHandler.hasHolyWaterUnlock(p)) {
             return true;
         }
         return false;
+    }
+
+    private void saveCreativeBodySlot() {
+        if (syncingCreativeBody || !player.getAbilities().instabuild) return;
+        syncingCreativeBody = true;
+        try {
+            ItemStack slotBody = this.creativeBodyContainer.getItem(0);
+            if (player instanceof ServerPlayer sp) {
+                PlayerBodyAttachment att = sp.getData(YsmBodyMod.PLAYER_BODY);
+                if (slotBody.isEmpty() && att.hasBody()) {
+                    BodyLogicHandler.detachBodyToWorldEntity(sp, sp.position());
+                } else if (!slotBody.isEmpty() && !att.hasBody()) {
+                    BodyLogicHandler.enterBody(sp, slotBody);
+                } else if (!slotBody.isEmpty() && att.hasBody() && !ItemStack.matches(slotBody, att.getEquippedBody())) {
+                    BodyLogicHandler.detachBodyToWorldEntity(sp, sp.position());
+                    BodyLogicHandler.enterBody(sp, slotBody);
+                }
+            }
+        } finally {
+            syncingCreativeBody = false;
+        }
     }
 
     public void refreshFromAttachment() {
@@ -201,10 +276,26 @@ public class BodyStatusMenu extends AbstractContainerMenu {
             if (!ItemStack.matches(this.specialContainer.getItem(2), latest2)) {
                 this.specialContainer.setItem(2, latest2);
             }
+            if (player.getAbilities().instabuild && !ItemStack.matches(this.creativeBodyContainer.getItem(0), att.getEquippedBody())) {
+                syncingCreativeBody = true;
+                try {
+                    this.creativeBodyContainer.setItem(0, att.getEquippedBody().copy());
+                } finally {
+                    syncingCreativeBody = false;
+                }
+            }
         } else {
             for (int i = 0; i < 3; i++) {
                 if (!this.specialContainer.getItem(i).isEmpty()) {
                     this.specialContainer.setItem(i, ItemStack.EMPTY);
+                }
+            }
+            if (!this.creativeBodyContainer.getItem(0).isEmpty()) {
+                syncingCreativeBody = true;
+                try {
+                    this.creativeBodyContainer.setItem(0, ItemStack.EMPTY);
+                } finally {
+                    syncingCreativeBody = false;
                 }
             }
         }
@@ -251,11 +342,19 @@ public class BodyStatusMenu extends AbstractContainerMenu {
                 if (isSpecialSlotLocked(player, slotStack)) {
                     return ItemStack.EMPTY;
                 }
-                if (!this.moveItemStackTo(slotStack, 3, 39, true)) {
+                if (!this.moveItemStackTo(slotStack, 4, 40, true)) {
+                    return ItemStack.EMPTY;
+                }
+            } else if (index == 3) {
+                if (!player.getAbilities().instabuild) return ItemStack.EMPTY;
+                if (!this.moveItemStackTo(slotStack, 4, 40, true)) {
                     return ItemStack.EMPTY;
                 }
             } else {
-                if (!att.hasBody()) {
+                if (player.getAbilities().instabuild && slotStack.is(YsmBodyMod.BODY_SHELL.get())) {
+                    if (!this.moveItemStackTo(slotStack, 3, 4, false)) return ItemStack.EMPTY;
+                }
+                if (!att.hasBody() || BodyLogicHandler.isWearingHollowBody(player)) {
                     return ItemStack.EMPTY;
                 }
                 if (isToyAccessory(slotStack)) {
@@ -282,7 +381,7 @@ public class BodyStatusMenu extends AbstractContainerMenu {
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         if (slotId >= 0 && slotId <= 2) {
-            if (!att.hasBody()) {
+            if (!att.hasBody() || BodyLogicHandler.isWearingHollowBody(player)) {
                 return;
             }
             ItemStack currentSlot = this.specialContainer.getItem(slotId);
@@ -299,7 +398,7 @@ public class BodyStatusMenu extends AbstractContainerMenu {
                 }
             }
         }
-        if (!att.hasBody() && slotId >= 3 && slotId <= 29) {
+        if (!att.hasBody() && slotId >= 4 && slotId <= 30) {
             return;
         }
         super.clicked(slotId, button, clickType, player);

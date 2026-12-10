@@ -33,12 +33,13 @@ public class ChastityLockItem extends Item {
         ChastityLockData d = getData(stack);
         int secs = d.storedClimaxTicks() / 20;
         tooltip.add(Component.translatable("tooltip.ysmbody.chastity_lock_hint").withStyle(ChatFormatting.LIGHT_PURPLE));
+        tooltip.add(Component.literal(d.locked() ? "§c锁具状态: 已上锁（需贞操带钥匙解锁）" : "§a锁具状态: 未上锁（可自由穿脱；钥匙右键可上锁）"));
         tooltip.add(Component.literal("§d粉色贞操带已储存高潮: §f" + secs + "s / 300s").withStyle(ChatFormatting.LIGHT_PURPLE));
         if (d.keyId() != null && !d.keyId().isEmpty()) {
             String shortId = d.keyId().length() >= 8 ? d.keyId().substring(0, 8).toUpperCase() : d.keyId().toUpperCase();
             tooltip.add(Component.literal("§d已绑定贞操带钥匙: §f" + shortId));
         } else {
-            tooltip.add(Component.literal("§7未绑定钥匙（使用贞操带钥匙解锁时自动匹配/绑定）"));
+            tooltip.add(Component.literal("§7未绑定钥匙（使用贞操带钥匙上锁/解锁时自动匹配/绑定）"));
         }
     }
 }

@@ -182,4 +182,12 @@ public class ClientPacketHandler {
             ));
         });
     }
+
+    public static void handleOpenLewdnessTotem(com.example.ysmbody.network.OpenLewdnessTotemPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            Minecraft.getInstance().setScreen(new LewdnessTotemScreen(
+                    payload.mainHand(), payload.currentLevel(), payload.hasTarget()
+            ));
+        });
+    }
 }

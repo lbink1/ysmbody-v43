@@ -44,6 +44,7 @@ import com.example.ysmbody.item.VibratingDildoItem;
 import com.example.ysmbody.item.VibratorEggItem;
 import com.example.ysmbody.item.BlackHoleTotemItem;
 import com.example.ysmbody.item.LewdTotemItem;
+import com.example.ysmbody.item.LewdnessTotemItem;
 import com.example.ysmbody.item.WonderTotemItem;
 import com.example.ysmbody.menu.BodyStatusMenu;
 import com.example.ysmbody.menu.LoveJuiceCollectorMenu;
@@ -229,6 +230,9 @@ public class YsmBodyMod {
 
     public static final DeferredItem<LewdTotemItem> LEWD_TOTEM =
             ITEMS.register("lewd_totem", () -> new LewdTotemItem(new Item.Properties().stacksTo(1)));
+
+    public static final DeferredItem<LewdnessTotemItem> LEWDNESS_TOTEM =
+            ITEMS.register("lewdness_totem", () -> new LewdnessTotemItem(new Item.Properties().stacksTo(1)));
 
     public static final DeferredItem<SoulSalvageItem> SOUL_SALVAGE =
             ITEMS.register("soul_salvage", () -> new SoulSalvageItem(new Item.Properties().stacksTo(16)));
@@ -508,6 +512,7 @@ public class YsmBodyMod {
             event.accept(createV2TotemStack(WONDER_TOTEM));
             event.accept(createV2TotemStack(BLACK_HOLE_TOTEM));
             event.accept(createV2TotemStack(LEWD_TOTEM));
+            event.accept(LEWDNESS_TOTEM);
             event.accept(BODY_CABINET_ITEM);
             event.accept(BRAINWASH_POD_ITEM);
             event.accept(LOVE_JUICE_COLLECTOR_ITEM);

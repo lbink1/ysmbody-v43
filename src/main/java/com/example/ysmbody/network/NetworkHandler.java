@@ -85,6 +85,18 @@ public class NetworkHandler {
         registrar.playToServer(PodStrugglePayload.TYPE, PodStrugglePayload.STREAM_CODEC, NetworkHandler::handlePodStruggle);
         registrar.playToServer(TeleportWildBodyPayload.TYPE, TeleportWildBodyPayload.STREAM_CODEC, NetworkHandler::handleTeleportWildBody);
         registrar.playToServer(UpdateLoveJuiceCollectorPayload.TYPE, UpdateLoveJuiceCollectorPayload.STREAM_CODEC, NetworkHandler::handleUpdateLoveJuiceCollector);
+        registrar.playToClient(OpenLewdnessTotemPayload.TYPE, OpenLewdnessTotemPayload.STREAM_CODEC, (payload, ctx) -> {
+            if (FMLEnvironment.dist.isClient()) ClientPayloadBridge.handleOpenLewdnessTotem(payload, ctx);
+        });
+        registrar.playToServer(UpdateLewdnessTotemPayload.TYPE, UpdateLewdnessTotemPayload.STREAM_CODEC, NetworkHandler::handleUpdateLewdnessTotem);
+    }
+
+    private static void handleUpdateLewdnessTotem(UpdateLewdnessTotemPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof net.minecraft.server.level.ServerPlayer sender)) return;
+            if (!sender.getAbilities().instabuild) return;
+            com.example.ysmbody.item.LewdnessTotemItem.applyLewdnessLevelFromPending(sender, payload.targetLevel());
+        });
     }
 
     private static void handleUpdateLoveJuiceCollector(UpdateLoveJuiceCollectorPayload payload, IPayloadContext context) {

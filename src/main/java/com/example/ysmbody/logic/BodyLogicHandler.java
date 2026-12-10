@@ -450,9 +450,9 @@ public class BodyLogicHandler {
         BodyContents contents = eqBody.get(YsmBodyMod.BODY_CONTENTS.get());
         if (contents == null || contents.chastitySlot().isEmpty() || !contents.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get())) return false;
 
-        ItemStack lockStack = contents.chastitySlot();
+        ItemStack lockStack = contents.chastitySlot().copy();
         var lockData = ChastityLockItem.getData(lockStack);
-        if (!ChastityKeyItem.canUnlock(keyStack, lockData.keyId())) {
+        if (!ChastityKeyItem.canUseWithLock(keyStack, lockData.keyId())) {
             player.displayClientMessage(Component.literal("§c这把贞操带钥匙与当前粉色贞操带不匹配！"), true);
             return false;
         }
@@ -461,11 +461,25 @@ public class BodyLogicHandler {
             keyStack.set(YsmBodyMod.CHASTITY_KEY_ID.get(), boundId);
         }
 
+        if (!lockData.locked()) {
+            // 未上锁 -> 使用钥匙锁上贞操带（不可主动穿脱，且体内玩具无法取出）
+            ChastityLockItem.setData(lockStack, lockData.withKeyId(boundId).withLocked(true));
+            ItemStack updatedBody = eqBody.copy();
+            updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withChastitySlot(lockStack));
+            att.setEquippedBody(updatedBody);
+            syncPlayerState(player);
+            player.displayClientMessage(Component.literal("§d已使用贞操带钥匙锁上粉色贞操带（当前无法自行脱下）"), true);
+            player.level().playSound(null, player.blockPosition(), SoundEvents.IRON_DOOR_CLOSE, SoundSource.PLAYERS, 1.0F, 0.9F);
+            return true;
+        }
+
+        // 已上锁 -> 解锁贞操带，但贞操带以未上锁状态留在玩家体内而不是消失
         int totalReleaseTicks = Math.max(att.getStoredClimaxTicks(), lockData.storedClimaxTicks());
         att.setStoredClimaxTicks(0);
+        ChastityLockItem.setData(lockStack, lockData.withKeyId(boundId).withStoredTicks(0).withLocked(false));
 
         ItemStack updatedBody = eqBody.copy();
-        updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withChastitySlot(ItemStack.EMPTY));
+        updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withChastitySlot(lockStack));
         att.setEquippedBody(updatedBody);
         syncPlayerState(player);
 
@@ -473,9 +487,9 @@ public class BodyLogicHandler {
             att.setChastityReleaseTicks(totalReleaseTicks);
             player.removeEffect(YsmBodyMod.CLIMAX_EFFECT);
             player.addEffect(new MobEffectInstance(YsmBodyMod.CLIMAX_EFFECT, totalReleaseTicks, 1, false, true, true));
-            player.displayClientMessage(Component.literal("§d§l粉色贞操带已解除！储存的 " + (totalReleaseTicks / 20) + " 秒高潮立即爆发（高潮II）♡"), true);
+            player.displayClientMessage(Component.literal("§d§l粉色贞操带已解锁（仍留在体内）！储存的 " + (totalReleaseTicks / 20) + " 秒高潮立即爆发（高潮II）♡"), true);
         } else {
-            player.displayClientMessage(Component.literal("§d粉色贞操带已解除"), true);
+            player.displayClientMessage(Component.literal("§d粉色贞操带已解锁（已转为未上锁状态留在体内）"), true);
         }
         player.level().playSound(null, player.blockPosition(), SoundEvents.IRON_DOOR_OPEN, SoundSource.PLAYERS, 1.0F, 1.2F);
         return true;
@@ -1527,13 +1541,16 @@ public class BodyLogicHandler {
             }
         }
 
-        // 洗脑员下装：穿着在空体怪身体时，往身体特殊栏加入不可摘下的跳蛋
-        if (isWearingHollowBody(player) && HollowBodyEntity.isBrainwashLeggings(player.getItemBySlot(EquipmentSlot.LEGS))) {
+        // 玩家在空体怪体内时：清空任何玩家误放入特殊栏的物品，不可给空体怪装备物品
+        if (isWearingHollowBody(player)) {
             ItemStack eqBody = att.getEquippedBody();
             BodyContents eqContents = eqBody.get(YsmBodyMod.BODY_CONTENTS.get());
-            if (eqContents != null && eqContents.specialSlot().isEmpty()) {
+            if (eqContents != null && (!eqContents.specialSlot().isEmpty() || !eqContents.charmSlot().isEmpty() || !eqContents.chastitySlot().isEmpty())) {
                 ItemStack updatedBody = eqBody.copy();
-                updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), eqContents.withSpecialSlot(new ItemStack(YsmBodyMod.VIBRATOR_EGG.get())));
+                updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), eqContents
+                        .withSpecialSlot(ItemStack.EMPTY)
+                        .withCharmSlot(ItemStack.EMPTY)
+                        .withChastitySlot(ItemStack.EMPTY));
                 att.setEquippedBody(updatedBody);
                 syncPlayerState(player);
             }

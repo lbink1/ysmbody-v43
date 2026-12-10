@@ -125,6 +125,7 @@
     "tooltip.ysmbody.saintess_potion_hint": "Drink to purify and reset the equipped body's Lewdness to 0",
     "item.ysmbody.chastity_lock": "Pink Chastity Belt",
     "item.ysmbody.chastity_key": "Chastity Belt Key",
-    "tooltip.ysmbody.chastity_lock_hint": "Pink Chastity Belt: Blocks Climax I & halves/converts Climax II into stored ticks (max 5m); unlocked only by Chastity Belt Key",
-    "tooltip.ysmbody.chastity_key_hint": "Right-click to unlock Pink Chastity Belt and trigger Climax II with all stored ticks"
+    "tooltip.ysmbody.chastity_lock_hint": "Pink Chastity Belt: Blocks Climax I & stores half/converted Climax II (max 5m); removable when unlocked, locked by key; toys inside cannot be removed",
+    "tooltip.ysmbody.chastity_key_hint": "Right-click to lock/unlock equipped belt (stays in slot unlocked on unlock and triggers Climax II with stored ticks)",
+    "item.ysmbody.lewdness_totem": "Lewdness Totem"
 }

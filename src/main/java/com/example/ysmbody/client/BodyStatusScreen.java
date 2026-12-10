@@ -125,11 +125,12 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
         graphics.fill(left, top, left + this.imageWidth, top + this.imageHeight, 0xEE181C26);
         graphics.renderOutline(left, top, this.imageWidth, this.imageHeight, 0xFF6B7BA4);
 
-        // Equipped body icon preview box
+        // Equipped body icon preview box (interactive slot in Creative Mode)
         int bodySlotX = left + 20;
         int bodySlotY = top + 24;
         graphics.fill(bodySlotX, bodySlotY, bodySlotX + 20, bodySlotY + 20, 0xFF2D3548);
-        graphics.renderOutline(bodySlotX, bodySlotY, 20, 20, 0xFF99B2E6);
+        boolean isCreative = Minecraft.getInstance().player != null && Minecraft.getInstance().player.getAbilities().instabuild;
+        graphics.renderOutline(bodySlotX, bodySlotY, 20, 20, isCreative ? 0xFFFFAA33 : 0xFF99B2E6);
 
         // 3 Special accessory slot frames: Slot 0 (玩具), Slot 1 (符文), Slot 2 (贞操带)
         int[] spXs = {left + 75, left + 111, left + 147};
@@ -140,8 +141,8 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
             graphics.renderOutline(spXs[i], spY, 18, 18, spColors[i]);
         }
 
-        // Player inventory & hotbar slot backgrounds (slots 3..38)
-        for (int i = 3; i < this.menu.slots.size(); i++) {
+        // Player inventory & hotbar slot backgrounds (slots 4..39)
+        for (int i = 4; i < this.menu.slots.size(); i++) {
             Slot s = this.menu.slots.get(i);
             int sx = left + s.x - 1;
             int sy = top + s.y - 1;
@@ -174,11 +175,13 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
             int bodySlotY = 24;
 
             if (!body.isEmpty()) {
-                if (HollowBodyEntity.isBrainwashHelmet(mc.player.getItemBySlot(EquipmentSlot.HEAD))) {
-                    graphics.fill(bodySlotX + 2, bodySlotY + 2, bodySlotX + 18, bodySlotY + 18, 0xFF2A1424);
-                    graphics.drawCenteredString(this.font, "§d♥", bodySlotX + 10, bodySlotY + 6, 0xFFFF66B2);
-                } else {
-                    graphics.renderItem(body, bodySlotX + 2, bodySlotY + 2);
+                if (!mc.player.getAbilities().instabuild) {
+                    if (HollowBodyEntity.isBrainwashHelmet(mc.player.getItemBySlot(EquipmentSlot.HEAD))) {
+                        graphics.fill(bodySlotX + 2, bodySlotY + 2, bodySlotX + 18, bodySlotY + 18, 0xFF2A1424);
+                        graphics.drawCenteredString(this.font, "§d♥", bodySlotX + 10, bodySlotY + 6, 0xFFFF66B2);
+                    } else {
+                        graphics.renderItem(body, bodySlotX + 2, bodySlotY + 2);
+                    }
                 }
                 BodyContents contents = body.get(YsmBodyMod.BODY_CONTENTS.get());
                 if (contents != null) {
@@ -241,8 +244,9 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null && !mc.player.getData(YsmBodyMod.PLAYER_BODY).hasBody()) {
-            // Lock 3 special slots and main inventory slots (3..29) while in slime form
-            for (int i = 0; i <= 29; i++) {
+            // Lock 3 special slots and main inventory slots (4..30) while in slime form
+            for (int i = 0; i <= 30; i++) {
+                if (i == 3 && mc.player.getAbilities().instabuild) continue;
                 Slot s = this.menu.slots.get(i);
                 graphics.fill(this.leftPos + s.x, this.topPos + s.y, this.leftPos + s.x + 16, this.topPos + s.y + 16, 0xCC3A1010);
                 graphics.drawCenteredString(this.font, "§c×", this.leftPos + s.x + 8, this.topPos + s.y + 4, 0xFF5555);
