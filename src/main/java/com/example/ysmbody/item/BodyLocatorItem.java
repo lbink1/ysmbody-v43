@@ -2,9 +2,8 @@ package com.example.ysmbody.item;
 
 import com.example.ysmbody.YsmBodyMod;
 import com.example.ysmbody.data.BodyContents;
-import com.example.ysmbody.data.PlayerBodyAttachment;
+import com.example.ysmbody.data.WildBodySavedData;
 import com.example.ysmbody.entity.BodyEntity;
-import com.example.ysmbody.logic.BodyLogicHandler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -24,23 +23,18 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 public class BodyLocatorItem extends Item {
     public BodyLocatorItem(Properties properties) {
         super(properties);
-    }
-
-    private static String formatDimName(ResourceKey<Level> dim) {
-        if (dim == Level.OVERWORLD) return "主世界";
-        if (dim == Level.NETHER) return "下界";
-        if (dim == Level.END) return "末地";
-        return dim.location().toString();
     }
 
     private static boolean belongsToPlayer(BodyContents c, String playerName) {
@@ -48,77 +42,83 @@ public class BodyLocatorItem extends Item {
         return playerName.equalsIgnoreCase(c.buyerName());
     }
 
-    private static void preloadNearbyChunks(ServerLevel level, BlockPos center, Set<Long> visitedChunks) {
-        if (level == null || center == null) return;
-        int baseCx = center.getX() >> 4;
-        int baseCz = center.getZ() >> 4;
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                int cx = baseCx + dx;
-                int cz = baseCz + dz;
-                long key = (((long) cx) << 32) ^ (cz & 0xffffffffL);
-                if (visitedChunks.add(key)) {
-                    level.getChunkSource().getChunk(cx, cz, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, true);
-                }
-            }
-        }
-    }
-
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (!level.isClientSide && player instanceof ServerPlayer sp) {
             MinecraftServer server = sp.server;
+            WildBodySavedData wildData = WildBodySavedData.get(server);
             String myName = sp.getGameProfile().getName();
             List<String> entries = new ArrayList<>();
+            Set<UUID> seenUuids = new HashSet<>();
 
-            // Preload 3x3 chunks around player's last recorded body/safe coordinates so lost bodies on the ground can be found
-            Set<Long> visitedChunks = new HashSet<>();
-            String lastDimStr = sp.getPersistentData().getString("YsmLastBodyDim");
-            if (lastDimStr != null && !lastDimStr.isBlank() && sp.getPersistentData().contains("YsmLastBodyPos")) {
-                ResourceLocation dimLoc = ResourceLocation.tryParse(lastDimStr);
-                if (dimLoc != null) {
-                    ServerLevel targetLvl = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimLoc));
-                    if (targetLvl != null) {
-                        preloadNearbyChunks(targetLvl, BlockPos.of(sp.getPersistentData().getLong("YsmLastBodyPos")), visitedChunks);
-                    }
-                }
-            }
-            PlayerBodyAttachment selfAtt = sp.getData(YsmBodyMod.PLAYER_BODY);
-            if (!selfAtt.getLastSafePos().equals(BlockPos.ZERO)) {
-                ResourceLocation safeDimLoc = ResourceLocation.tryParse(selfAtt.getLastSafeDim());
-                if (safeDimLoc != null) {
-                    ServerLevel safeLvl = server.getLevel(ResourceKey.create(Registries.DIMENSION, safeDimLoc));
-                    if (safeLvl != null) {
-                        preloadNearbyChunks(safeLvl, selfAtt.getLastSafePos(), visitedChunks);
-                    }
-                }
-            }
-
-            // 仅搜寻在地上被丢失的身体（BodyEntity 与 BODY_SHELL 掉落物），不搜寻洗脑舱、展示柜、盔甲架或穿戴中的身体
+            // 1. 扫描当前已加载维度的野外身体并同步持久化记录
             for (ServerLevel srvLevel : server.getAllLevels()) {
-                String dimName = formatDimName(srvLevel.dimension());
+                String dimName = UniversalBodyFinderItem.formatDimName(srvLevel.dimension());
                 for (Entity entity : srvLevel.getAllEntities()) {
                     if (entity instanceof BodyEntity bodyEnt && bodyEnt.isAlive()) {
+                        if (wildData.isConsumed(bodyEnt.getUUID())) continue;
                         ItemStack bs = bodyEnt.getBodyStack();
                         BodyContents c = bs.get(YsmBodyMod.BODY_CONTENTS.get());
+                        if (c != null && !c.hollowBody()) {
+                            wildData.trackBodyEntity(srvLevel, bodyEnt);
+                        }
                         boolean owned = sp.getUUID().equals(bodyEnt.getOwnerUUID()) || belongsToPlayer(c, myName);
                         if (owned && c != null && !c.hollowBody()) {
+                            seenUuids.add(bodyEnt.getUUID());
                             entries.add(String.format("§e[%s] §f%s §7(地上) §bX:%d Y:%d Z:%d",
                                     dimName, c.modelDisplayName(),
                                     bodyEnt.blockPosition().getX(), bodyEnt.blockPosition().getY(), bodyEnt.blockPosition().getZ()));
                         }
                     } else if (entity instanceof ItemEntity itemEnt && itemEnt.isAlive()) {
+                        if (wildData.isConsumed(itemEnt.getUUID())) continue;
                         ItemStack is = itemEnt.getItem();
                         if (is.is(YsmBodyMod.BODY_SHELL.get())) {
                             BodyContents c = is.get(YsmBodyMod.BODY_CONTENTS.get());
+                            if (c != null && !c.hollowBody()) {
+                                wildData.trackBodyItem(srvLevel, itemEnt);
+                            }
                             if (belongsToPlayer(c, myName)) {
+                                seenUuids.add(itemEnt.getUUID());
                                 entries.add(String.format("§e[%s] §f%s §7(掉落物) §bX:%d Y:%d Z:%d",
                                         dimName, c.modelDisplayName(),
                                         itemEnt.blockPosition().getX(), itemEnt.blockPosition().getY(), itemEnt.blockPosition().getZ()));
                             }
                         }
                     }
+                }
+            }
+
+            // 2. 补齐未加载维度/区块（如末地、下界）的持久化身体记录
+            for (WildBodySavedData.WildBodyEntry entry : wildData.getAllEntries()) {
+                if (seenUuids.contains(entry.entityUuid())) continue;
+                ItemStack bs = entry.bodyStack();
+                if (bs == null || bs.isEmpty() || !bs.is(YsmBodyMod.BODY_SHELL.get())) {
+                    wildData.removeEntity(entry.entityUuid());
+                    continue;
+                }
+                BodyContents c = bs.get(YsmBodyMod.BODY_CONTENTS.get());
+                if (c == null || c.hollowBody()) {
+                    wildData.removeEntity(entry.entityUuid());
+                    continue;
+                }
+                ResourceLocation dimLoc = ResourceLocation.tryParse(entry.dimId());
+                ServerLevel srcLevel = dimLoc == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, dimLoc));
+                if (srcLevel != null) {
+                    long chunkKey = ChunkPos.asLong(entry.pos().getX() >> 4, entry.pos().getZ() >> 4);
+                    if (srcLevel.areEntitiesLoaded(chunkKey) && srcLevel.getEntity(entry.entityUuid()) == null) {
+                        wildData.removeEntity(entry.entityUuid());
+                        continue;
+                    }
+                }
+                boolean owned = sp.getUUID().equals(entry.ownerUuid()) || belongsToPlayer(c, myName);
+                if (owned) {
+                    String dimName = UniversalBodyFinderItem.formatDimName(entry.dimId());
+                    String kindLabel = "I".equals(entry.kind()) ? "掉落物" : "地上";
+                    BlockPos p = entry.pos();
+                    entries.add(String.format("§e[%s] §f%s §7(%s) §bX:%d Y:%d Z:%d",
+                            dimName, c.modelDisplayName(), kindLabel,
+                            p.getX(), p.getY(), p.getZ()));
                 }
             }
 

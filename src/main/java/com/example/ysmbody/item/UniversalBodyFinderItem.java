@@ -2,9 +2,8 @@ package com.example.ysmbody.item;
 
 import com.example.ysmbody.YsmBodyMod;
 import com.example.ysmbody.data.BodyContents;
-import com.example.ysmbody.data.PlayerBodyAttachment;
+import com.example.ysmbody.data.WildBodySavedData;
 import com.example.ysmbody.entity.BodyEntity;
-import com.example.ysmbody.logic.BodyLogicHandler;
 import com.example.ysmbody.network.OpenUniversalTeleporterPayload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -23,6 +22,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 public class UniversalBodyFinderItem extends Item {
     public UniversalBodyFinderItem(Properties properties) {
@@ -43,24 +44,11 @@ public class UniversalBodyFinderItem extends Item {
         return dim.location().toString();
     }
 
-    private static void preloadRecordedPositionsForLevel(MinecraftServer server, ServerLevel srvLevel) {
-        if (server == null || srvLevel == null) return;
-        String dimId = srvLevel.dimension().location().toString();
-        Set<Long> visited = new HashSet<>();
-        for (ServerPlayer online : server.getPlayerList().getPlayers()) {
-            String recDim = online.getPersistentData().getString("YsmLastBodyDim");
-            if (dimId.equals(recDim) && online.getPersistentData().contains("YsmLastBodyPos")) {
-                BodyLogicHandler.preloadChunksAround(srvLevel, BlockPos.of(online.getPersistentData().getLong("YsmLastBodyPos")), 1);
-            }
-            PlayerBodyAttachment att = online.getData(YsmBodyMod.PLAYER_BODY);
-            if (dimId.equals(att.getLastSafeDim()) && !att.getLastSafePos().equals(BlockPos.ZERO)) {
-                BlockPos sp = att.getLastSafePos();
-                long cKey = (((long) (sp.getX() >> 4)) << 32) ^ ((sp.getZ() >> 4) & 0xffffffffL);
-                if (visited.add(cKey)) {
-                    BodyLogicHandler.preloadChunksAround(srvLevel, sp, 1);
-                }
-            }
-        }
+    public static String formatDimName(String dimId) {
+        if ("minecraft:overworld".equals(dimId)) return "主世界";
+        if ("minecraft:the_nether".equals(dimId)) return "下界";
+        if ("minecraft:the_end".equals(dimId)) return "末地";
+        return dimId;
     }
 
     @Override
@@ -68,18 +56,22 @@ public class UniversalBodyFinderItem extends Item {
         ItemStack stack = player.getItemInHand(hand);
         if (!level.isClientSide && player instanceof ServerPlayer sp) {
             MinecraftServer server = sp.server;
+            WildBodySavedData wildData = WildBodySavedData.get(server);
             List<String> keys = new ArrayList<>();
             List<String> labels = new ArrayList<>();
+            Set<UUID> seenUuids = new HashSet<>();
 
-            // 发现全服所有遗落在外的身体（BodyEntity 与 BODY_SHELL 掉落物），排除空体怪、展示柜、盔甲架、洗脑舱和穿戴中的身体
+            // 1. 扫描所有已加载维度中的实体并同步登记到持久化索引，排除空体怪、展示柜、盔甲架、洗脑舱和穿戴中的身体
             for (ServerLevel srvLevel : server.getAllLevels()) {
-                preloadRecordedPositionsForLevel(server, srvLevel);
                 String dimId = srvLevel.dimension().location().toString();
                 String dimName = formatDimName(srvLevel.dimension());
                 for (Entity entity : srvLevel.getAllEntities()) {
                     if (entity instanceof BodyEntity bodyEnt && bodyEnt.isAlive()) {
+                        if (wildData.isConsumed(bodyEnt.getUUID())) continue;
                         BodyContents c = bodyEnt.getBodyStack().get(YsmBodyMod.BODY_CONTENTS.get());
                         if (c != null && c.hollowBody()) continue;
+                        wildData.trackBodyEntity(srvLevel, bodyEnt);
+                        seenUuids.add(bodyEnt.getUUID());
                         String modelName = (c != null && !c.modelDisplayName().isBlank()) ? c.modelDisplayName() : "未知身体";
                         String ownerName = (c != null && !c.getEffectiveOverheadName().isBlank()) ? c.getEffectiveOverheadName() : "无署名";
                         keys.add("E|" + dimId + "|" + bodyEnt.getUUID());
@@ -87,10 +79,13 @@ public class UniversalBodyFinderItem extends Item {
                                 dimName, modelName, ownerName,
                                 bodyEnt.blockPosition().getX(), bodyEnt.blockPosition().getY(), bodyEnt.blockPosition().getZ()));
                     } else if (entity instanceof ItemEntity itemEnt && itemEnt.isAlive()) {
+                        if (wildData.isConsumed(itemEnt.getUUID())) continue;
                         ItemStack is = itemEnt.getItem();
                         if (is.is(YsmBodyMod.BODY_SHELL.get())) {
                             BodyContents c = is.get(YsmBodyMod.BODY_CONTENTS.get());
                             if (c != null && c.hollowBody()) continue;
+                            wildData.trackBodyItem(srvLevel, itemEnt);
+                            seenUuids.add(itemEnt.getUUID());
                             String modelName = (c != null && !c.modelDisplayName().isBlank()) ? c.modelDisplayName() : "未知身体";
                             String ownerName = (c != null && !c.getEffectiveOverheadName().isBlank()) ? c.getEffectiveOverheadName() : "无署名";
                             keys.add("I|" + dimId + "|" + itemEnt.getUUID());
@@ -100,6 +95,42 @@ public class UniversalBodyFinderItem extends Item {
                         }
                     }
                 }
+            }
+
+            // 2. 合并来自未加载区块/维度（例如末地、下界、主世界远处）的持久化记录
+            for (WildBodySavedData.WildBodyEntry entry : wildData.getAllEntries()) {
+                if (seenUuids.contains(entry.entityUuid())) continue;
+                ItemStack bs = entry.bodyStack();
+                if (bs == null || bs.isEmpty() || !bs.is(YsmBodyMod.BODY_SHELL.get())) {
+                    wildData.removeEntity(entry.entityUuid());
+                    continue;
+                }
+                BodyContents c = bs.get(YsmBodyMod.BODY_CONTENTS.get());
+                if (c != null && c.hollowBody()) {
+                    wildData.removeEntity(entry.entityUuid());
+                    continue;
+                }
+
+                // 如果目标区块的实体列表已经处于加载状态但实体已不存在，说明该身体已被取走或销毁，清理失效记录
+                ResourceLocation dimLoc = ResourceLocation.tryParse(entry.dimId());
+                ServerLevel srcLevel = dimLoc == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, dimLoc));
+                if (srcLevel != null) {
+                    long chunkKey = ChunkPos.asLong(entry.pos().getX() >> 4, entry.pos().getZ() >> 4);
+                    if (srcLevel.areEntitiesLoaded(chunkKey) && srcLevel.getEntity(entry.entityUuid()) == null) {
+                        wildData.removeEntity(entry.entityUuid());
+                        continue;
+                    }
+                }
+
+                String dimName = formatDimName(entry.dimId());
+                String modelName = (c != null && !c.modelDisplayName().isBlank()) ? c.modelDisplayName() : "未知身体";
+                String ownerName = (c != null && !c.getEffectiveOverheadName().isBlank()) ? c.getEffectiveOverheadName() : "无署名";
+                String suffix = "I".equals(entry.kind()) ? "·掉落物" : "";
+                BlockPos p = entry.pos();
+                keys.add(entry.kind() + "|" + entry.dimId() + "|" + entry.entityUuid());
+                labels.add(String.format("§e[%s] §f%s §7(%s%s) §b%d,%d,%d",
+                        dimName, modelName, ownerName, suffix,
+                        p.getX(), p.getY(), p.getZ()));
             }
 
             if (keys.isEmpty()) {

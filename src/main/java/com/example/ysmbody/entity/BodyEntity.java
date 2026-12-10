@@ -4,6 +4,7 @@ import com.example.ysmbody.YsmBodyMod;
 import com.example.ysmbody.data.BodyContents;
 import com.example.ysmbody.data.PlayerBodyAttachment;
 import com.example.ysmbody.data.RemoteEggData;
+import com.example.ysmbody.data.WildBodySavedData;
 import com.example.ysmbody.item.BlackHoleTotemItem;
 import com.example.ysmbody.item.LewdTotemItem;
 import com.example.ysmbody.item.MysticTotemItem;
@@ -65,6 +66,12 @@ public class BodyEntity extends Entity {
         this.entityData.set(DATA_BODY_STACK, single);
         this.setCustomName(null);
         this.setCustomNameVisible(false);
+        if (!this.level().isClientSide && this.level() instanceof ServerLevel srvLevel && !this.isRemoved()) {
+            WildBodySavedData wild = WildBodySavedData.get(srvLevel);
+            if (!wild.isConsumed(this.getUUID())) {
+                wild.trackBodyEntity(srvLevel, this);
+            }
+        }
     }
 
     public ItemStack getBodyStack() {
@@ -90,12 +97,21 @@ public class BodyEntity extends Entity {
     @Override
     public void tick() {
         super.tick();
+        if (!this.level().isClientSide && this.level() instanceof ServerLevel srvLevel) {
+            WildBodySavedData wild = WildBodySavedData.get(srvLevel);
+            if (wild.isConsumed(this.getUUID())) {
+                wild.clearConsumed(this.getUUID());
+                this.discard();
+                return;
+            }
+        }
         this.setDeltaMovement(0.0, 0.0, 0.0);
         if (!this.level().isClientSide && this.level() instanceof ServerLevel srvLevel
                 && this.getY() < srvLevel.getMinBuildHeight()) {
             BlockPos rescuePos = BodyLogicHandler.findNearestSafeGround(srvLevel, this.blockPosition());
             BodyLogicHandler.ensureChunkLoaded(srvLevel, rescuePos);
             this.moveTo(rescuePos.getX() + 0.5, rescuePos.getY(), rescuePos.getZ() + 0.5, this.getYRot(), 0.0F);
+            WildBodySavedData.get(srvLevel).trackBodyEntity(srvLevel, this);
         }
 
         if (!this.level().isClientSide && this.level() instanceof ServerLevel srvLevel && (this.tickCount % 14 == 1)) {

@@ -22,6 +22,8 @@ import com.example.ysmbody.data.BodyContents;
 import com.example.ysmbody.data.RemoteEggData;
 import com.example.ysmbody.data.PlayerBodyAttachment;
 import com.example.ysmbody.data.ShopSavedData;
+import com.example.ysmbody.data.WildBodySavedData;
+import net.minecraft.world.level.ChunkPos;
 import com.example.ysmbody.data.TotemBindingData;
 import com.example.ysmbody.item.BlackHoleTotemItem;
 import com.example.ysmbody.logic.BodyLogicHandler;
@@ -154,19 +156,7 @@ public class NetworkHandler {
             if (dimLoc == null) return;
 
             ServerLevel srcLevel = sender.server.getLevel(ResourceKey.create(Registries.DIMENSION, dimLoc));
-            if (srcLevel == null) return;
-
-            // 预加载可能存放该身体的区块，确保实体已加载到 srcLevel 中
-            String recDim = sender.getPersistentData().getString("YsmLastBodyDim");
-            if (parts[1].equals(recDim) && sender.getPersistentData().contains("YsmLastBodyPos")) {
-                BodyLogicHandler.preloadChunksAround(srcLevel, BlockPos.of(sender.getPersistentData().getLong("YsmLastBodyPos")), 1);
-            }
-
-            Entity target = srcLevel.getEntity(targetUuid);
-            if (target == null || !target.isAlive()) {
-                sender.displayClientMessage(Component.literal("§c目标身体已不在原地或已被取走"), true);
-                return;
-            }
+            WildBodySavedData wildData = WildBodySavedData.get(sender.server);
 
             ServerLevel destLevel = sender.serverLevel();
             Vec3 destPos = sender.position();
@@ -175,46 +165,100 @@ public class NetworkHandler {
             String modelName = "未知身体";
             String ownerName = "无署名";
 
-            if ("E".equals(kind) && target instanceof BodyEntity oldEnt) {
-                BodyContents c = oldEnt.getBodyStack().get(YsmBodyMod.BODY_CONTENTS.get());
-                if (c != null && c.hollowBody()) return;
-                if (c != null) {
-                    if (!c.modelDisplayName().isBlank()) modelName = c.modelDisplayName();
-                    if (!c.getEffectiveOverheadName().isBlank()) ownerName = c.getEffectiveOverheadName();
-                }
-                if (oldEnt.level() == destLevel) {
-                    oldEnt.moveTo(destPos.x, destPos.y, destPos.z, sender.getYRot(), 0.0F);
-                    oldEnt.setDeltaMovement(0.0, 0.0, 0.0);
-                } else {
-                    BodyEntity cloned = new BodyEntity(YsmBodyMod.BODY_ENTITY.get(), destLevel);
-                    cloned.moveTo(destPos.x, destPos.y, destPos.z, sender.getYRot(), 0.0F);
-                    cloned.setBodyStack(oldEnt.getBodyStack().copy());
-                    cloned.setPoseVariant(oldEnt.getPoseVariant());
-                    if (oldEnt.getOwnerUUID() != null) {
-                        cloned.setOwnerUUID(oldEnt.getOwnerUUID());
+            Entity target = srcLevel != null ? srcLevel.getEntity(targetUuid) : null;
+            if (target != null && target.isAlive()) {
+                if ("E".equals(kind) && target instanceof BodyEntity oldEnt) {
+                    BodyContents c = oldEnt.getBodyStack().get(YsmBodyMod.BODY_CONTENTS.get());
+                    if (c != null && c.hollowBody()) return;
+                    if (c != null) {
+                        if (!c.modelDisplayName().isBlank()) modelName = c.modelDisplayName();
+                        if (!c.getEffectiveOverheadName().isBlank()) ownerName = c.getEffectiveOverheadName();
                     }
-                    destLevel.addFreshEntity(cloned);
-                    oldEnt.discard();
-                }
-            } else if ("I".equals(kind) && target instanceof ItemEntity oldItem && oldItem.getItem().is(YsmBodyMod.BODY_SHELL.get())) {
-                BodyContents c = oldItem.getItem().get(YsmBodyMod.BODY_CONTENTS.get());
-                if (c != null && c.hollowBody()) return;
-                if (c != null) {
-                    if (!c.modelDisplayName().isBlank()) modelName = c.modelDisplayName();
-                    if (!c.getEffectiveOverheadName().isBlank()) ownerName = c.getEffectiveOverheadName();
-                }
-                if (oldItem.level() == destLevel) {
-                    oldItem.moveTo(destPos.x, destPos.y, destPos.z, 0.0F, 0.0F);
-                    oldItem.setDeltaMovement(Vec3.ZERO);
+                    if (oldEnt.level() == destLevel) {
+                        oldEnt.moveTo(destPos.x, destPos.y, destPos.z, sender.getYRot(), 0.0F);
+                        oldEnt.setDeltaMovement(0.0, 0.0, 0.0);
+                        wildData.trackBodyEntity(destLevel, oldEnt);
+                    } else {
+                        BodyEntity cloned = new BodyEntity(YsmBodyMod.BODY_ENTITY.get(), destLevel);
+                        cloned.moveTo(destPos.x, destPos.y, destPos.z, sender.getYRot(), 0.0F);
+                        cloned.setBodyStack(oldEnt.getBodyStack().copy());
+                        cloned.setPoseVariant(oldEnt.getPoseVariant());
+                        if (oldEnt.getOwnerUUID() != null) {
+                            cloned.setOwnerUUID(oldEnt.getOwnerUUID());
+                        }
+                        destLevel.addFreshEntity(cloned);
+                        wildData.removeEntity(oldEnt.getUUID());
+                        oldEnt.discard();
+                        wildData.trackBodyEntity(destLevel, cloned);
+                    }
+                } else if ("I".equals(kind) && target instanceof ItemEntity oldItem && oldItem.getItem().is(YsmBodyMod.BODY_SHELL.get())) {
+                    BodyContents c = oldItem.getItem().get(YsmBodyMod.BODY_CONTENTS.get());
+                    if (c != null && c.hollowBody()) return;
+                    if (c != null) {
+                        if (!c.modelDisplayName().isBlank()) modelName = c.modelDisplayName();
+                        if (!c.getEffectiveOverheadName().isBlank()) ownerName = c.getEffectiveOverheadName();
+                    }
+                    if (oldItem.level() == destLevel) {
+                        oldItem.moveTo(destPos.x, destPos.y, destPos.z, 0.0F, 0.0F);
+                        oldItem.setDeltaMovement(Vec3.ZERO);
+                        wildData.trackBodyItem(destLevel, oldItem);
+                    } else {
+                        ItemEntity cloned = new ItemEntity(destLevel, destPos.x, destPos.y, destPos.z, oldItem.getItem().copy());
+                        cloned.setDeltaMovement(Vec3.ZERO);
+                        destLevel.addFreshEntity(cloned);
+                        wildData.removeEntity(oldItem.getUUID());
+                        oldItem.discard();
+                        wildData.trackBodyItem(destLevel, cloned);
+                    }
                 } else {
-                    ItemEntity cloned = new ItemEntity(destLevel, destPos.x, destPos.y, destPos.z, oldItem.getItem().copy());
-                    cloned.setDeltaMovement(Vec3.ZERO);
-                    destLevel.addFreshEntity(cloned);
-                    oldItem.discard();
+                    sender.displayClientMessage(Component.literal("§c目标身体已不在原地或已被取走"), true);
+                    return;
                 }
             } else {
-                sender.displayClientMessage(Component.literal("§c目标身体已不在原地或已被取走"), true);
-                return;
+                // 目标维度或区块未加载（例如在末地死亡后回到主世界）：从持久化野生身体索引恢复并标记旧实体已消耗，防止复制
+                WildBodySavedData.WildBodyEntry entry = wildData.getEntry(targetUuid);
+                if (entry == null || entry.bodyStack() == null || entry.bodyStack().isEmpty()) {
+                    sender.displayClientMessage(Component.literal("§c目标身体已不在原地或已被取走"), true);
+                    return;
+                }
+                if (srcLevel != null) {
+                    long chunkKey = ChunkPos.asLong(entry.pos().getX() >> 4, entry.pos().getZ() >> 4);
+                    if (srcLevel.areEntitiesLoaded(chunkKey)) {
+                        wildData.removeEntity(targetUuid);
+                        sender.displayClientMessage(Component.literal("§c目标身体已不在原地或已被取走"), true);
+                        return;
+                    }
+                }
+                ItemStack savedStack = entry.bodyStack().copyWithCount(1);
+                BodyContents c = savedStack.get(YsmBodyMod.BODY_CONTENTS.get());
+                if (c != null && c.hollowBody()) {
+                    wildData.removeEntity(targetUuid);
+                    return;
+                }
+                if (c != null) {
+                    if (!c.modelDisplayName().isBlank()) modelName = c.modelDisplayName();
+                    if (!c.getEffectiveOverheadName().isBlank()) ownerName = c.getEffectiveOverheadName();
+                }
+
+                // 标记原未加载实体的 UUID 已消耗，待将来重新进入末地/原区块加载时自动销毁旧实体，绝不产生双份身体
+                wildData.markConsumedAndRemove(targetUuid);
+
+                if ("I".equals(entry.kind())) {
+                    ItemEntity spawned = new ItemEntity(destLevel, destPos.x, destPos.y, destPos.z, savedStack);
+                    spawned.setDeltaMovement(Vec3.ZERO);
+                    destLevel.addFreshEntity(spawned);
+                    wildData.trackBodyItem(destLevel, spawned);
+                } else {
+                    BodyEntity spawned = new BodyEntity(YsmBodyMod.BODY_ENTITY.get(), destLevel);
+                    spawned.moveTo(destPos.x, destPos.y, destPos.z, sender.getYRot(), 0.0F);
+                    spawned.setBodyStack(savedStack);
+                    spawned.setPoseVariant(entry.poseVariant());
+                    if (entry.ownerUuid() != null) {
+                        spawned.setOwnerUUID(entry.ownerUuid());
+                    }
+                    destLevel.addFreshEntity(spawned);
+                    wildData.trackBodyEntity(destLevel, spawned);
+                }
             }
 
             if (!sender.getAbilities().instabuild) {
