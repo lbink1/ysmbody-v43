@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "facing=north,half=lower,back=false": {
+      "model": "ysmbody:block/brainwash_pod"
+    },
+    "facing=south,half=lower,back=false": {
+      "model": "ysmbody:block/brainwash_pod",
+      "y": 180
+    },
+    "facing=west,half=lower,back=false": {
+      "model": "ysmbody:block/brainwash_pod",
+      "y": 270
+    },
+    "facing=east,half=lower,back=false": {
+      "model": "ysmbody:block/brainwash_pod",
+      "y": 90
+    },
+    "half=upper,back=false": {
+      "model": "ysmbody:block/empty"
+    },
+    "half=lower,back=true": {
+      "model": "ysmbody:block/empty"
+    },
+    "half=upper,back=true": {
+      "model": "ysmbody:block/empty"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": "#ysmbody:spawns_ysmbody_mobs",
+  "spawners": {
+    "type": "ysmbody:climax_archer",
+    "weight": 10,
+    "minCount": 1,
+    "maxCount": 2
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": "#ysmbody:spawns_ysmbody_mobs",
+  "spawners": {
+    "type": "ysmbody:hollow_body",
+    "weight": 42,
+    "minCount": 1,
+    "maxCount": 1
+  }
+}

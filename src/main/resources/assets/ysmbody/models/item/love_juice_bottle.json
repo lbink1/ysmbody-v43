@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "ysmbody:item/love_juice_bottle_mixed"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "ysmbody:pure_juice": 1.0
+      },
+      "model": "ysmbody:item/love_juice_bottle_pure"
+    }
+  ]
+}

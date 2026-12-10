@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "ysmbody:block/love_juice_collector_top",
+    "bottom": "ysmbody:block/love_juice_collector_bottom",
+    "side": "ysmbody:block/love_juice_collector_side"
+  }
+}

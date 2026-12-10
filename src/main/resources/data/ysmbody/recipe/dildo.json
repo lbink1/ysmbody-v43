@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " P ",
+    "PSP",
+    " I "
+  ],
+  "key": {
+    "P": { "item": "minecraft:pink_dye" },
+    "S": { "item": "minecraft:slime_ball" },
+    "I": { "item": "minecraft:iron_ingot" }
+  },
+  "result": {
+    "id": "ysmbody:dildo",
+    "count": 1
+  }
+}
