@@ -969,7 +969,10 @@ public class BodyLogicHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEffectRemoved(MobEffectEvent.Remove event) {
-        if (event.getEffectInstance() == null) return;
+        if (event.getEffectInstance() == null) {
+            event.setCanceled(true);
+            return;
+        }
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         if (event.getCure() == net.neoforged.neoforge.common.EffectCures.MILK) {
             if (event.getEffect().equals(YsmBodyMod.CLIMAX_EFFECT)
@@ -1164,14 +1167,6 @@ public class BodyLogicHandler {
         att.setPostClimaxImmunityTicks(0);
         syncPostTrainState(player);
 
-        player.removeEffect(YsmBodyMod.CLIMAX_EFFECT);
-        player.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
-        player.setShiftKeyDown(false);
-        if (!player.isSleeping() && !player.isSwimming() && !player.isFallFlying()) {
-            player.setPose(net.minecraft.world.entity.Pose.STANDING);
-        }
-        clearBodyAttributeModifiers(player);
-
         // Preserve the body's special accessory slot item, body-bound effect timers & flushed lewdness progress
         ItemStack packedBody = bodyStack.copyWithCount(1);
         packedBody.set(YsmBodyMod.BODY_CONTENTS.get(),
@@ -1180,16 +1175,12 @@ public class BodyLogicHandler {
                         .withBodyEffects(savedClimaxUntil, savedClimaxAmp, savedSlowUntil, savedSlowAmp)
                         .withLewdness(flushedLewdPts, flushRemTicks));
 
-        applySlimeVisuals(player);
-        syncPlayerState(player);
-        player.inventoryMenu.broadcastChanges();
-        playDetachBodySlimeSound(player);
-
         ServerLevel level = player.serverLevel();
+        BodyEntity spawnedBodyEntity = null;
+        boolean handledHollowOrPod = false;
+
         if (contents.hollowBody()) {
-            // Remove hollow-body permanent debuffs immediately upon detaching
-            player.removeEffect(MobEffects.WEAKNESS);
-            player.removeEffect(MobEffects.DIG_SLOWDOWN);
+            handledHollowOrPod = true;
             // Hollow body vanishes and drops normal stored items (brainwash cursed armor & fixed egg vanish and cannot be obtained)
             for (ItemStack slotItem : savedSlots) {
                 if (!slotItem.isEmpty() && !HollowBodyEntity.isBrainwashArmor(slotItem)) {
@@ -1206,15 +1197,48 @@ public class BodyLogicHandler {
                 level.addFreshEntity(specDrop);
             }
             level.sendParticles(ParticleTypes.POOF, spawnPos.x, spawnPos.y + 0.9, spawnPos.z, 18, 0.35, 0.5, 0.35, 0.04);
-            return true;
-        }
-
-        if (player.getVehicle() instanceof PodSeatEntity seat
+        } else if (player.getVehicle() instanceof PodSeatEntity seat
                 && level.getBlockEntity(seat.getPodPos()) instanceof BodyPodBlockEntity podBe
                 && podBe.getStoredBody().isEmpty()) {
+            handledHollowOrPod = true;
             podBe.setStoredBody(packedBody);
             player.stopRiding();
-            if (contents.blackHoleActive()) {
+        } else {
+            BlockPos dropBlockPos = BlockPos.containing(spawnPos);
+            preloadChunksAround(level, dropBlockPos, 1);
+            player.getPersistentData().putString("YsmLastBodyDim", level.dimension().location().toString());
+            player.getPersistentData().putLong("YsmLastBodyPos", dropBlockPos.asLong());
+
+            spawnedBodyEntity = new BodyEntity(YsmBodyMod.BODY_ENTITY.get(), level);
+            spawnedBodyEntity.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, player.getYRot(), 0.0F);
+            spawnedBodyEntity.setBodyStack(packedBody);
+            spawnedBodyEntity.setOwnerUUID(player.getUUID());
+            level.addFreshEntity(spawnedBodyEntity);
+        }
+
+        // Now safely clear player effects & visuals after the body entity/pod storage is guaranteed persisted
+        try {
+            player.removeEffect(YsmBodyMod.CLIMAX_EFFECT);
+            player.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
+            if (contents.hollowBody()) {
+                player.removeEffect(MobEffects.WEAKNESS);
+                player.removeEffect(MobEffects.DIG_SLOWDOWN);
+            }
+        } catch (Throwable ignored) {
+        }
+        player.setShiftKeyDown(false);
+        if (!player.isSleeping() && !player.isSwimming() && !player.isFallFlying()) {
+            player.setPose(net.minecraft.world.entity.Pose.STANDING);
+        }
+        clearBodyAttributeModifiers(player);
+
+        applySlimeVisuals(player);
+        syncPlayerState(player);
+        player.inventoryMenu.broadcastChanges();
+        playDetachBodySlimeSound(player);
+
+        if (handledHollowOrPod) {
+            if (!contents.hollowBody() && contents.blackHoleActive()) {
                 float yawRad = (float) Math.toRadians(player.getYRot());
                 double ejectX = -Math.sin(yawRad) * 0.28;
                 double ejectZ = Math.cos(yawRad) * 0.28;
@@ -1225,16 +1249,7 @@ public class BodyLogicHandler {
             return true;
         }
 
-        BlockPos dropBlockPos = BlockPos.containing(spawnPos);
-        preloadChunksAround(level, dropBlockPos, 1);
-        player.getPersistentData().putString("YsmLastBodyDim", level.dimension().location().toString());
-        player.getPersistentData().putLong("YsmLastBodyPos", dropBlockPos.asLong());
-
-        BodyEntity entity = new BodyEntity(YsmBodyMod.BODY_ENTITY.get(), level);
-        entity.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, player.getYRot(), 0.0F);
-        entity.setBodyStack(packedBody);
-        entity.setOwnerUUID(player.getUUID());
-        level.addFreshEntity(entity);
+        BodyEntity entity = spawnedBodyEntity;
 
         // Lv.26: 脱离身体时 35% 概率被吸回；Lv.28: 提升至 70% 概率被瞬间吸回
         float reabsorbChance = contents.lewdnessLevel() >= 28 ? 0.70F
