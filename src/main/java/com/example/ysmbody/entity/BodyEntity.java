@@ -191,6 +191,22 @@ public class BodyEntity extends Entity {
         if (held.getItem() instanceof BlackHoleTotemItem || held.getItem() instanceof LewdTotemItem) {
             return InteractionResult.PASS;
         }
+        if (offhand.getItem() instanceof com.example.ysmbody.item.LewdnessTotemItem
+                || held.getItem() instanceof com.example.ysmbody.item.LewdnessTotemItem) {
+            return InteractionResult.PASS;
+        }
+        if (offhand.getItem() instanceof com.example.ysmbody.item.LewdnessTotemItem
+                || held.getItem() instanceof com.example.ysmbody.item.LewdnessTotemItem) {
+            return InteractionResult.PASS;
+        }
+        if (offhand.getItem() instanceof com.example.ysmbody.item.LewdnessTotemItem
+                || held.getItem() instanceof com.example.ysmbody.item.LewdnessTotemItem) {
+            return InteractionResult.PASS;
+        }
+        if (offhand.getItem() instanceof com.example.ysmbody.item.LewdnessTotemItem
+                || held.getItem() instanceof com.example.ysmbody.item.LewdnessTotemItem) {
+            return InteractionResult.PASS;
+        }
 
         // Mystic Totem ONLY works when equipped in OFFHAND to prevent accidental triggers
         if (offhand.getItem() instanceof MysticTotemItem) {

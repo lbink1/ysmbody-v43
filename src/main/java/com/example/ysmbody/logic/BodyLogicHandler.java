@@ -1014,9 +1014,15 @@ public class BodyLogicHandler {
             }
         }
 
-        // 8. 处于无法离体状态时受到人格排泄/恶作剧人格排泄药水影响，提示药水无作用
+        // 处于无法离体状态时受到非本人投掷的人格排泄/恶作剧人格排泄药水影响，不发送“药水好像对这具身体没有作用”提示
         if (inst.getEffect().equals(YsmBodyMod.EXCRETION_EFFECT) || inst.getEffect().equals(YsmBodyMod.PRANK_EXCRETION_EFFECT)) {
-            if (cannotLeaveBody(player)) {
+            boolean selfCaused = false;
+            if (event.getEffectSource() instanceof net.minecraft.world.entity.projectile.ThrownPotion thrown) {
+                selfCaused = player.equals(thrown.getOwner());
+            } else if (event.getEffectSource() instanceof net.minecraft.world.entity.AreaEffectCloud cloud) {
+                selfCaused = player.equals(cloud.getOwner());
+            }
+            if (cannotLeaveBody(player) && selfCaused) {
                 player.sendSystemMessage(Component.translatable("message.ysmbody.excretion_cursed_ineffective").withStyle(ChatFormatting.DARK_PURPLE));
             }
         }
@@ -1093,6 +1099,12 @@ public class BodyLogicHandler {
         att.setStoredClimaxTicks((!contents.chastitySlot().isEmpty() && contents.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get()))
                 ? ChastityLockItem.getData(contents.chastitySlot()).storedClimaxTicks() : 0);
         BLACK_HOLE_CACHE.remove(player.getUUID());
+        player.getPersistentData().putInt("YsmLewdReabsorbTicks", 0);
+        player.getPersistentData().putInt("YsmLewdReabsorbEntityId", -1);
+        player.getPersistentData().putInt("YsmBlackHoleEjectTicks", 0);
+        player.getPersistentData().putInt("YsmLewdReabsorbTicks", 0);
+        player.getPersistentData().putInt("YsmLewdReabsorbEntityId", -1);
+        player.getPersistentData().putInt("YsmBlackHoleEjectTicks", 0);
         player.setShiftKeyDown(false);
         if (!player.isSleeping() && !player.isSwimming() && !player.isFallFlying()) {
             player.setPose(net.minecraft.world.entity.Pose.STANDING);
@@ -1337,10 +1349,13 @@ public class BodyLogicHandler {
         BodyEntity entity = spawnedBodyEntity;
 
         // Lv.26: 脱离身体时 35% 概率被吸回；Lv.28: 提升至 70% 概率被瞬间吸回
+        boolean fromExcretionPotion = player.hasEffect(YsmBodyMod.EXCRETION_EFFECT)
+                || player.hasEffect(YsmBodyMod.PRANK_EXCRETION_EFFECT)
+                || player.getPersistentData().getInt("YsmNoReabsorbExcretionTicks") > 0;
         int flushedLewdLv = Math.min(BodyContents.MAX_LEWDNESS_LEVEL, flushedLewdPts / BodyContents.POINTS_PER_LEWDNESS_LEVEL);
         float reabsorbChance = flushedLewdLv >= 28 ? 0.70F
                 : (flushedLewdLv >= 26 ? 0.35F : 0.0F);
-        if (!ignoreCurse && !contents.blackHoleActive() && reabsorbChance > 0.0F
+        if (!ignoreCurse && !fromExcretionPotion && !contents.blackHoleActive() && reabsorbChance > 0.0F
                 && player.getRandom().nextFloat() < reabsorbChance) {
             float yawRad = (float) Math.toRadians(player.getYRot());
             double ejectX = -Math.sin(yawRad) * 0.28;
@@ -1515,11 +1530,13 @@ public class BodyLogicHandler {
         if (excretionInst != null) {
             att.setExcretionActive(true);
             att.setExcretionLastDuration(excretionInst.getDuration());
+            player.getPersistentData().putInt("YsmNoReabsorbExcretionTicks", 40);
         } else if (att.isExcretionActive()) {
             boolean completedNaturally = att.getExcretionLastDuration() <= 2;
             att.setExcretionActive(false);
             att.setExcretionLastDuration(0);
             if (completedNaturally && att.hasBody() && !cannotLeaveBody(player)) {
+                player.getPersistentData().putInt("YsmNoReabsorbExcretionTicks", 40);
                 if (detachBodyToWorldEntity(player, player.position())) {
                     player.addEffect(new MobEffectInstance(YsmBodyMod.BLOCKAGE_EFFECT, 300, 0));
                 }
@@ -1531,13 +1548,20 @@ public class BodyLogicHandler {
         if (prankInst != null) {
             att.setPrankExcretionActive(true);
             att.setPrankExcretionLastDuration(prankInst.getDuration());
+            player.getPersistentData().putInt("YsmNoReabsorbExcretionTicks", 40);
         } else if (att.isPrankExcretionActive()) {
             boolean completedNaturally = att.getPrankExcretionLastDuration() <= 2;
             att.setPrankExcretionActive(false);
             att.setPrankExcretionLastDuration(0);
             if (completedNaturally && att.hasBody() && !cannotLeaveBody(player)) {
+                player.getPersistentData().putInt("YsmNoReabsorbExcretionTicks", 40);
                 detachBodyToWorldEntity(player, player.position());
             }
+        }
+
+        int noReabsorbExTicks = player.getPersistentData().getInt("YsmNoReabsorbExcretionTicks");
+        if (noReabsorbExTicks > 0) {
+            player.getPersistentData().putInt("YsmNoReabsorbExcretionTicks", noReabsorbExTicks - 1);
         }
 
         // Permanent Weakness V (amp 4) and Mining Fatigue V (amp 4) while wearing a Hollow Body
@@ -2380,7 +2404,9 @@ public class BodyLogicHandler {
             player.getPersistentData().putInt("YsmLewdReabsorbTicks", reabsorbTicks - 1);
             int targetEntId = player.getPersistentData().getInt("YsmLewdReabsorbEntityId");
             Entity targetEnt = level.getEntity(targetEntId);
-            if (targetEnt instanceof BodyEntity reBody && reBody.isAlive()) {
+            if (targetEnt == null || !targetEnt.isAlive()) {
+                player.getPersistentData().putInt("YsmLewdReabsorbTicks", 0);
+            } else if (targetEnt instanceof BodyEntity reBody && reBody.isAlive()) {
                 int ejectTicks = player.getPersistentData().getInt("YsmBlackHoleEjectTicks");
                 if (ejectTicks > 0) {
                     player.getPersistentData().putInt("YsmBlackHoleEjectTicks", ejectTicks - 1);
@@ -3791,12 +3817,9 @@ public class BodyLogicHandler {
         if ((inHollowBody || isClimaxDeath)
                 && player.server.getGameRules().getBoolean(GameRules.RULE_SHOWDEATHMESSAGES)) {
             String realPlayerName = player.getGameProfile().getName();
-            Component customDeathMsg;
-            if (inHollowBody) {
-                customDeathMsg = Component.literal(pickHollowBodyDeathMessage(player, event.getSource(), killedByClimaxArcher));
-            } else {
-                customDeathMsg = Component.literal(realPlayerName + "在极致的潮吹中被爽死了");
-            }
+            Component customDeathMsg = isClimaxDeath
+                    ? Component.literal(realPlayerName + "在极致的潮吹中被爽死了")
+                    : Component.literal(pickHollowBodyDeathMessage(player, event.getSource(), killedByClimaxArcher));
             player.server.getGameRules().getRule(GameRules.RULE_SHOWDEATHMESSAGES).set(false, player.server);
             pendingRestoreDeathMessages = true;
             player.server.getPlayerList().broadcastSystemMessage(customDeathMsg, false);

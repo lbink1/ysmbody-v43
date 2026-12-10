@@ -94,7 +94,6 @@ public class NetworkHandler {
     private static void handleUpdateLewdnessTotem(UpdateLewdnessTotemPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof net.minecraft.server.level.ServerPlayer sender)) return;
-            if (!sender.getAbilities().instabuild) return;
             com.example.ysmbody.item.LewdnessTotemItem.applyLewdnessLevelFromPending(sender, payload.targetLevel());
         });
     }

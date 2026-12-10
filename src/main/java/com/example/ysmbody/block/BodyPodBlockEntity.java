@@ -326,12 +326,18 @@ public class BodyPodBlockEntity extends BlockEntity {
             }
             if (prevPhase != 1 && occupant != null) {
                 be.sessionClimaxCount++;
-                boolean level2 = be.punishmentLevel >= 2 || be.getTrainingProgress() > 0.5f || srvLevel.random.nextFloat() < (0.35f + be.punishmentLevel * 0.12f);
-                int climaxDur = Math.max(40, burstEnd - buildupEnd);
-                if (lv5FastPod) {
-                    climaxDur = (int) (climaxDur * 1.45f) + 40;
+                boolean hollowOccupant = BodyLogicHandler.isWearingHollowBody(occupant);
+                if (hollowOccupant) {
+                    occupant.getPersistentData().putInt("YsmHollowPodClimaxTicks", 400);
+                    BodyLogicHandler.applyClimaxWithReason(occupant, 400, 1, false, true, true, "洗脑舱对空体怪的调教");
+                } else {
+                    boolean level2 = be.punishmentLevel >= 2 || be.getTrainingProgress() > 0.5f || srvLevel.random.nextFloat() < (0.35f + be.punishmentLevel * 0.12f);
+                    int climaxDur = Math.max(40, burstEnd - buildupEnd);
+                    if (lv5FastPod) {
+                        climaxDur = (int) (climaxDur * 1.45f) + 40;
+                    }
+                    BodyLogicHandler.applyClimaxWithReason(occupant, climaxDur, level2 ? 1 : 0, false, true, true, "洗脑舱的调教");
                 }
-                BodyLogicHandler.applyClimaxWithReason(occupant, climaxDur, level2 ? 1 : 0, false, true, true, "洗脑舱的调教");
                 // 仅自己可见，不在公屏发出
                 String moan = BodyLogicHandler.buildClimaxMoanText(srvLevel.random, 6 + srvLevel.random.nextInt(6));
                 occupant.sendSystemMessage(Component.literal("§d§o<" + occupant.getDisplayName().getString() + "> " + moan));
@@ -365,6 +371,20 @@ public class BodyPodBlockEntity extends BlockEntity {
             be.syncToClients();
         }
 
+        if (occupant != null && occupant.isAlive() && !occupant.isSpectator()) {
+            int hcTicks = occupant.getPersistentData().getInt("YsmHollowPodClimaxTicks");
+            if (hcTicks > 0 && BodyLogicHandler.isWearingHollowBody(occupant)) {
+                if (hcTicks % 40 == 0) {
+                    BodyLogicHandler.applyClimaxWithReason(occupant, Math.max(40, hcTicks), 1, false, true, true, "洗脑舱对空体怪的调教");
+                }
+                if (hcTicks == 1) {
+                    occupant.getPersistentData().putInt("YsmHollowPodClimaxTicks", 0);
+                    occupant.hurt(srvLevel.damageSources().generic(), Float.MAX_VALUE);
+                } else {
+                    occupant.getPersistentData().putInt("YsmHollowPodClimaxTicks", hcTicks - 1);
+                }
+            }
+        }
         if (be.brainwashTicks >= be.getTotalTrainingTicks()) {
             be.stopTraining(true);
         }

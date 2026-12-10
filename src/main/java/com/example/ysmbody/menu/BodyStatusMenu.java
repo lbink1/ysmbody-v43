@@ -247,7 +247,7 @@ public class BodyStatusMenu extends AbstractContainerMenu {
         return false;
     }
 
-    private void saveCreativeBodySlot() {
+        private void saveCreativeBodySlot() {
         if (syncingCreativeBody || !player.getAbilities().instabuild) return;
         syncingCreativeBody = true;
         try {
@@ -260,7 +260,9 @@ public class BodyStatusMenu extends AbstractContainerMenu {
                     BodyLogicHandler.enterBody(sp, slotBody);
                 } else if (!slotBody.isEmpty() && att.hasBody() && !ItemStack.matches(slotBody, att.getEquippedBody())) {
                     BodyLogicHandler.detachBodyToWorldEntity(sp, sp.position());
-                    BodyLogicHandler.enterBody(sp, slotBody);
+                    if (!sp.getData(YsmBodyMod.PLAYER_BODY).hasBody()) {
+                        BodyLogicHandler.enterBody(sp, slotBody);
+                    }
                 }
             }
         } finally {
