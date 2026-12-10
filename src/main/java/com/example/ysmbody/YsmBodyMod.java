@@ -21,6 +21,8 @@ import net.minecraft.world.entity.monster.Monster;
 import com.example.ysmbody.entity.PodSeatEntity;
 import net.minecraft.world.entity.EquipmentSlot;
 import com.example.ysmbody.item.AphrodisiacCharmItem;
+import com.example.ysmbody.item.ClarityCharmItem;
+import com.example.ysmbody.item.SaintessPotionItem;
 import com.example.ysmbody.item.BodyShellItem;
 import com.example.ysmbody.item.BrainwashRemoteItem;
 import com.example.ysmbody.item.DispelCharmItem;
@@ -46,6 +48,7 @@ import com.example.ysmbody.network.NetworkHandler;
 import com.example.ysmbody.recipe.BlackHoleTotemRecipe;
 import com.example.ysmbody.recipe.CustomHolyWaterRecipe;
 import com.example.ysmbody.recipe.LewdTotemRecipe;
+import com.example.ysmbody.recipe.SaintessPotionRecipe;
 import com.example.ysmbody.recipe.WonderTotemRecipe;
 import com.mojang.serialization.Codec;
 import net.minecraft.core.component.DataComponentType;
@@ -247,6 +250,15 @@ public class YsmBodyMod {
     public static final DeferredItem<AphrodisiacCharmItem> FORCED_APHRODISIAC_CHARM_2 =
             ITEMS.register("forced_aphrodisiac_charm_2", () -> new AphrodisiacCharmItem(2, true, new Item.Properties().stacksTo(1)));
 
+    public static final DeferredItem<ClarityCharmItem> CLIMAX_CLARITY_CHARM =
+            ITEMS.register("climax_clarity_charm", () -> new ClarityCharmItem(false, new Item.Properties().stacksTo(1)));
+
+    public static final DeferredItem<ClarityCharmItem> LEWDNESS_CLARITY_CHARM =
+            ITEMS.register("lewdness_clarity_charm", () -> new ClarityCharmItem(true, new Item.Properties().stacksTo(1)));
+
+    public static final DeferredItem<SaintessPotionItem> SAINTESS_POTION =
+            ITEMS.register("saintess_potion", () -> new SaintessPotionItem(new Item.Properties().stacksTo(16)));
+
     public static final DeferredBlock<Block> BODY_CABINET = BLOCKS.register("body_cabinet",
             () -> new BodyPodBlock(BlockBehaviour.Properties.of().strength(3.0f).noOcclusion()
                     .isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false), BodyPodBlock.PodType.CABINET));
@@ -406,6 +418,9 @@ public class YsmBodyMod {
     public static final DeferredHolder<RecipeSerializer<?>, SimpleCraftingRecipeSerializer<CustomHolyWaterRecipe>> CUSTOM_HOLY_WATER_RECIPE =
             RECIPE_SERIALIZERS.register("custom_holy_water_crafting", () -> new SimpleCraftingRecipeSerializer<>(CustomHolyWaterRecipe::new));
 
+    public static final DeferredHolder<RecipeSerializer<?>, SimpleCraftingRecipeSerializer<SaintessPotionRecipe>> SAINTESS_POTION_RECIPE =
+            RECIPE_SERIALIZERS.register("saintess_potion_crafting", () -> new SimpleCraftingRecipeSerializer<>(SaintessPotionRecipe::new));
+
     public YsmBodyMod(IEventBus modEventBus) {
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
@@ -460,8 +475,11 @@ public class YsmBodyMod {
             event.accept(APHRODISIAC_CHARM_2);
             event.accept(FORCED_APHRODISIAC_CHARM_1);
             event.accept(FORCED_APHRODISIAC_CHARM_2);
+            event.accept(CLIMAX_CLARITY_CHARM);
+            event.accept(LEWDNESS_CLARITY_CHARM);
             event.accept(DISPEL_CHARM);
             event.accept(HOLY_WATER);
+            event.accept(SAINTESS_POTION);
             event.accept(BODY_LOCATOR);
             event.accept(CABINET_KEY);
             event.accept(UNIVERSAL_BODY_FINDER);

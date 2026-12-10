@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " G ",
+    "APA",
+    " E "
+  ],
+  "key": {
+    "G": { "item": "minecraft:gold_ingot" },
+    "A": { "item": "minecraft:amethyst_shard" },
+    "P": { "item": "minecraft:paper" },
+    "E": { "item": "minecraft:ender_pearl" }
+  },
+  "result": {
+    "id": "ysmbody:climax_clarity_charm",
+    "count": 1
+  }
+}

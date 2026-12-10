@@ -281,7 +281,7 @@ public class BodyPodBlockEntity extends BlockEntity {
             BodyContents sc = be.storedBody.get(YsmBodyMod.BODY_CONTENTS.get());
             if (sc != null) podBodyLewdLv = sc.lewdnessLevel();
         }
-        boolean lv5FastPod = podBodyLewdLv >= 5;
+        boolean lv5FastPod = podBodyLewdLv >= 6;
         be.brainwashTicks++;
         be.waveTimer++;
         if (lv5FastPod && be.wavePhase == 0 && be.brainwashTicks % 3 == 0) {
@@ -339,7 +339,7 @@ public class BodyPodBlockEntity extends BlockEntity {
                 // 无人操控的空身体在洗脑舱爆发期同样累计身体淫乱度（内存计数，满200再写回BodyContents，零卡顿）
                 BodyContents sc = be.storedBody.get(YsmBodyMod.BODY_CONTENTS.get());
                 if (sc != null && sc.lewdnessPoints() < BodyContents.MAX_LEWDNESS_POINTS) {
-                    boolean level2 = be.punishmentLevel >= 2 || be.getTrainingProgress() > 0.5f || sc.lewdnessLevel() >= 15;
+                    boolean level2 = be.punishmentLevel >= 2 || be.getTrainingProgress() > 0.5f || sc.lewdnessLevel() >= 17;
                     be.storedBodyLewdnessTicks += (level2 ? 2 : 1);
                     if (be.storedBodyLewdnessTicks >= 200) {
                         int addedPts = be.storedBodyLewdnessTicks / 200;

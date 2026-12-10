@@ -198,7 +198,7 @@ public class LoveJuiceCollectorBlockEntity extends BlockEntity implements MenuPr
                     String bKey = (c != null && !c.bodyUuid().isBlank()) ? ("uuid:" + c.bodyUuid()) : "stored_body";
                     String oName = (c != null && !c.getEffectiveOverheadName().isBlank()) ? c.getEffectiveOverheadName() : "无名身体";
                     boolean level2 = podBe.getPunishmentLevel() >= 2 || podBe.getTrainingProgress() > 0.5f;
-                    boolean isHighPurity = (c != null && c.lewdnessLevel() >= 29);
+                    boolean isHighPurity = (c != null && c.lewdnessLevel() >= 33);
                     be.receiveClimaxFluid(level2 ? 2 : 1, bKey, oName, isHighPurity);
                 }
             }

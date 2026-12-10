@@ -426,7 +426,7 @@ public class HollowBodyEntity extends Monster {
             if (target == null) return;
 
             mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
-            double moveSpeed = (target instanceof Player tp && com.example.ysmbody.logic.BodyLogicHandler.getBodyLewdnessLevel(tp) >= 12) ? 1.45 : 1.0;
+            double moveSpeed = (target instanceof Player tp && com.example.ysmbody.logic.BodyLogicHandler.getBodyLewdnessLevel(tp) >= 14) ? 1.45 : 1.0;
             mob.getNavigation().moveTo(target, moveSpeed);
 
             if (throwCooldown > 0) {

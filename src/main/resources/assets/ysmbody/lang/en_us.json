@@ -116,5 +116,15 @@
     "item.ysmbody.vibrating_dildo": "Vibrating Dildo",
     "tooltip.ysmbody.dildo_hint": "Equip in Body Special Slot; each crouch builds climax probability",
     "tooltip.ysmbody.vibrating_dildo_hint": "Combines crouch-friction climax buildup with Remote Controller vibration",
-    "tooltip.ysmbody.dildo_chance": "Current Crouch Climax Chance: %d%%"
+    "tooltip.ysmbody.dildo_chance": "Current Crouch Climax Chance: %d%%",
+    "item.ysmbody.climax_clarity_charm": "Climax Clarity Charm",
+    "item.ysmbody.lewdness_clarity_charm": "Lewdness Clarity Charm",
+    "item.ysmbody.saintess_potion": "Saintess Potion",
+    "tooltip.ysmbody.climax_clarity_charm_hint": "Equip in Charm Slot: Stay lucid during Climax without vision blur or forced sneaking",
+    "tooltip.ysmbody.lewdness_clarity_charm_hint": "Equip in Charm Slot: Climax Clarity + prevents Climax from increasing Body Lewdness",
+    "tooltip.ysmbody.saintess_potion_hint": "Drink to purify and reset the equipped body's Lewdness to 0",
+    "item.ysmbody.chastity_lock": "Pink Chastity Belt",
+    "item.ysmbody.chastity_key": "Chastity Belt Key",
+    "tooltip.ysmbody.chastity_lock_hint": "Pink Chastity Belt: Blocks Climax I & halves/converts Climax II into stored ticks (max 5m); unlocked only by Chastity Belt Key",
+    "tooltip.ysmbody.chastity_key_hint": "Right-click to unlock Pink Chastity Belt and trigger Climax II with all stored ticks"
 }

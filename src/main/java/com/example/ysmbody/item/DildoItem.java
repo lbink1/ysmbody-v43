@@ -15,14 +15,14 @@ public class DildoItem extends Item {
     }
 
     public static int getCurrentChance(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return 5;
+        if (stack == null || stack.isEmpty()) return 2;
         Integer val = stack.get(YsmBodyMod.DILDO_CHANCE.get());
-        return val == null ? 5 : Math.max(5, Math.min(100, val));
+        return val == null ? 2 : Math.max(2, Math.min(100, val));
     }
 
     public static void setCurrentChance(ItemStack stack, int chance) {
         if (stack == null || stack.isEmpty()) return;
-        stack.set(YsmBodyMod.DILDO_CHANCE.get(), Math.max(5, Math.min(100, chance)));
+        stack.set(YsmBodyMod.DILDO_CHANCE.get(), Math.max(2, Math.min(100, chance)));
     }
 
     @Override

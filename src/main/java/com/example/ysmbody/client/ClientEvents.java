@@ -401,7 +401,7 @@ public class ClientEvents {
         if (att.getPostTrainWeakTicks() > 0) {
             event.getInput().shiftKeyDown = true;
             event.getInput().jumping = false;
-        } else if (p.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) {
+        } else if (p.hasEffect(YsmBodyMod.CLIMAX_EFFECT) && !BodyLogicHandler.hasClimaxClarityCharm(p)) {
             event.getInput().shiftKeyDown = true;
         }
     }
@@ -673,10 +673,11 @@ public class ClientEvents {
             if (mc.player.isSpectator()) {
                 climaxVisualIntensity = 0.0F;
             }
+            boolean hasClarity = BodyLogicHandler.hasClimaxClarityCharm(mc.player);
             if (climaxInst != null) {
-                climaxVisualIntensity = 1.0F;
+                climaxVisualIntensity = hasClarity ? 0.0F : 1.0F;
                 lastClimaxWasLevel2 = climaxInst.getAmplifier() >= 1;
-                if (!(mc.player.getVehicle() instanceof PodSeatEntity) && podDismountStandClientTicks <= 0) {
+                if (!hasClarity && !(mc.player.getVehicle() instanceof PodSeatEntity) && podDismountStandClientTicks <= 0) {
                     mc.player.setShiftKeyDown(true);
                     mc.player.setPose(Pose.CROUCHING);
                     if (mc.options != null && mc.screen == null) {
@@ -841,7 +842,7 @@ public class ClientEvents {
 
     private static float getSmoothedClimaxFactor(float partialTick) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.player.isSpectator()) return 0.0F;
+        if (mc.player == null || mc.player.isSpectator() || BodyLogicHandler.hasClimaxClarityCharm(mc.player)) return 0.0F;
         if (mc.player.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) {
             return 1.0F;
         }

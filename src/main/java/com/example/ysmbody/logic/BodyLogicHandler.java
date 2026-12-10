@@ -14,6 +14,9 @@ import com.example.ysmbody.entity.HollowBodyEntity;
 import com.example.ysmbody.entity.PodSeatEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import com.example.ysmbody.item.AphrodisiacCharmItem;
+import com.example.ysmbody.item.ClarityCharmItem;
+import com.example.ysmbody.item.ChastityKeyItem;
+import com.example.ysmbody.item.ChastityLockItem;
 import com.example.ysmbody.item.BlackHoleTotemItem;
 import com.example.ysmbody.item.DildoItem;
 import com.example.ysmbody.item.LewdTotemItem;
@@ -255,7 +258,7 @@ public class BodyLogicHandler {
         if (player.level().getBlockEntity(podBasePos.below()) instanceof LoveJuiceCollectorBlockEntity collector) {
             String bodyKey = LoveJuiceCollectorBlockEntity.resolvePlayerBodyKey(player);
             String ownerName = LoveJuiceCollectorBlockEntity.resolvePlayerBodyOwnerName(player);
-            collector.receiveClimaxFluid(climaxLevel, bodyKey, ownerName, getBodyLewdnessLevel(player) >= 29);
+            collector.receiveClimaxFluid(climaxLevel, bodyKey, ownerName, getBodyLewdnessLevel(player) >= 33);
         }
     }
 
@@ -274,7 +277,7 @@ public class BodyLogicHandler {
         MobEffectInstance prev = player.getEffect(YsmBodyMod.CLIMAX_EFFECT);
         int finalAmp = amplifier;
         if (finalAmp == 0 && (HollowBodyEntity.isBrainwashLeggings(player.getItemBySlot(EquipmentSlot.LEGS))
-                || getBodyLewdnessLevel(player) >= 15)) {
+                || getBodyLewdnessLevel(player) >= 17)) {
             finalAmp = 1;
         }
         boolean wasNone = (prev == null);
@@ -378,12 +381,119 @@ public class BodyLogicHandler {
         }
     }
 
+    public static boolean hasClimaxClarityCharm(Player player) {
+        if (player == null) return false;
+        PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
+        if (!att.hasBody()) return false;
+        BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+        if (contents == null) return false;
+        return (!contents.charmSlot().isEmpty() && contents.charmSlot().getItem() instanceof ClarityCharmItem)
+                || (!contents.specialSlot().isEmpty() && contents.specialSlot().getItem() instanceof ClarityCharmItem);
+    }
+
+    public static boolean hasLewdnessClarityCharm(Player player) {
+        if (player == null) return false;
+        PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
+        if (!att.hasBody()) return false;
+        BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+        if (contents == null) return false;
+        if (!contents.charmSlot().isEmpty() && contents.charmSlot().getItem() instanceof ClarityCharmItem c && c.blocksLewdnessGain()) {
+            return true;
+        }
+        return !contents.specialSlot().isEmpty() && contents.specialSlot().getItem() instanceof ClarityCharmItem c2 && c2.blocksLewdnessGain();
+    }
+
+    public static boolean hasEquippedChastityLock(Player player) {
+        if (player == null) return false;
+        PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
+        if (!att.hasBody()) return false;
+        BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+        return contents != null && !contents.chastitySlot().isEmpty() && contents.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get());
+    }
+
+    public static void storeClimaxInChastityLock(ServerPlayer player, int rawTicks) {
+        if (player == null || rawTicks <= 0) return;
+        PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
+        if (!att.hasBody()) return;
+        ItemStack eqBody = att.getEquippedBody();
+        BodyContents contents = eqBody.get(YsmBodyMod.BODY_CONTENTS.get());
+        if (contents == null || contents.chastitySlot().isEmpty() || !contents.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get())) return;
+
+        int newStored = att.getStoredClimaxTicks() + rawTicks;
+        if (newStored > com.example.ysmbody.data.ChastityLockData.MAX_STORED_TICKS) {
+            // 超过 5 分钟上限：原地高潮，储存清零
+            att.setStoredClimaxTicks(0);
+            ItemStack lockStack = contents.chastitySlot().copy();
+            ChastityLockItem.setData(lockStack, ChastityLockItem.getData(lockStack).withStoredTicks(0));
+            ItemStack updatedBody = eqBody.copy();
+            updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withChastitySlot(lockStack));
+            att.setEquippedBody(updatedBody);
+            syncPlayerState(player);
+            player.displayClientMessage(Component.literal("§d§l粉色贞操带储存已超5分钟上限，快感爆发并原地高潮♡"), true);
+            player.addEffect(new MobEffectInstance(YsmBodyMod.CLIMAX_EFFECT, 300, 1, false, true, true));
+        } else {
+            att.setStoredClimaxTicks(newStored);
+            ItemStack lockStack = contents.chastitySlot().copy();
+            ChastityLockItem.setData(lockStack, ChastityLockItem.getData(lockStack).withStoredTicks(newStored));
+            ItemStack updatedBody = eqBody.copy();
+            updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withChastitySlot(lockStack));
+            att.setEquippedBody(updatedBody);
+            syncPlayerState(player);
+        }
+    }
+
+    public static boolean tryUnlockChastityLockWithItem(ServerPlayer player, ItemStack keyStack) {
+        if (player == null || keyStack == null || !keyStack.is(YsmBodyMod.CHASTITY_KEY.get())) return false;
+        PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
+        if (!att.hasBody()) return false;
+        ItemStack eqBody = att.getEquippedBody();
+        BodyContents contents = eqBody.get(YsmBodyMod.BODY_CONTENTS.get());
+        if (contents == null || contents.chastitySlot().isEmpty() || !contents.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get())) return false;
+
+        ItemStack lockStack = contents.chastitySlot();
+        var lockData = ChastityLockItem.getData(lockStack);
+        if (!ChastityKeyItem.canUnlock(keyStack, lockData.keyId())) {
+            player.displayClientMessage(Component.literal("§c这把贞操带钥匙与当前粉色贞操带不匹配！"), true);
+            return false;
+        }
+        String boundId = lockData.keyId().isEmpty() ? ChastityKeyItem.getOrCreateKeyId(keyStack) : lockData.keyId();
+        if (ChastityKeyItem.getKeyId(keyStack).isEmpty()) {
+            keyStack.set(YsmBodyMod.CHASTITY_KEY_ID.get(), boundId);
+        }
+
+        int totalReleaseTicks = Math.max(att.getStoredClimaxTicks(), lockData.storedClimaxTicks());
+        att.setStoredClimaxTicks(0);
+
+        ItemStack updatedBody = eqBody.copy();
+        updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withChastitySlot(ItemStack.EMPTY));
+        att.setEquippedBody(updatedBody);
+        syncPlayerState(player);
+
+        if (totalReleaseTicks > 0) {
+            att.setChastityReleaseTicks(totalReleaseTicks);
+            player.removeEffect(YsmBodyMod.CLIMAX_EFFECT);
+            player.addEffect(new MobEffectInstance(YsmBodyMod.CLIMAX_EFFECT, totalReleaseTicks, 1, false, true, true));
+            player.displayClientMessage(Component.literal("§d§l粉色贞操带已解除！储存的 " + (totalReleaseTicks / 20) + " 秒高潮立即爆发（高潮II）♡"), true);
+        } else {
+            player.displayClientMessage(Component.literal("§d粉色贞操带已解除"), true);
+        }
+        player.level().playSound(null, player.blockPosition(), SoundEvents.IRON_DOOR_OPEN, SoundSource.PLAYERS, 1.0F, 1.2F);
+        return true;
+    }
+
+    public static int getToyClimaxBonusTicks(int lewdLv) {
+        if (lewdLv >= 23) return 300; // +15s
+        if (lewdLv >= 13) return 200; // +10s
+        if (lewdLv >= 5) return 100;  // +5s
+        return 0;
+    }
+
     public static boolean cannotLeaveBody(Player player) {
         return hasBindingCurse(player)
                 || hasSoulBinding(player)
                 || isInTrainingPod(player)
                 || hasPostTrainBinding(player)
-                || (getBodyLewdnessLevel(player) >= 21 && player.hasEffect(YsmBodyMod.CLIMAX_EFFECT));
+                || (getBodyLewdnessLevel(player) >= 24 && player.hasEffect(YsmBodyMod.CLIMAX_EFFECT));
     }
 
     public static void syncPostTrainState(ServerPlayer player) {
@@ -437,8 +547,11 @@ public class BodyLogicHandler {
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         if (!att.hasBody()) return 0;
         BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
-        if (contents == null || contents.specialSlot().isEmpty()) return 0;
-        if (contents.specialSlot().getItem() instanceof AphrodisiacCharmItem charm) {
+        if (contents == null) return 0;
+        if (!contents.charmSlot().isEmpty() && contents.charmSlot().getItem() instanceof AphrodisiacCharmItem charm) {
+            return charm.getClimaxLevel();
+        }
+        if (!contents.specialSlot().isEmpty() && contents.specialSlot().getItem() instanceof AphrodisiacCharmItem charm) {
             return charm.getClimaxLevel();
         }
         return 0;
@@ -642,7 +755,7 @@ public class BodyLogicHandler {
             // Gear 2: 30 seconds - 3 minutes (600 - 3600 ticks)
             default -> 600 + level.random.nextInt(3001);
         };
-        if (lewdLv >= 11) {
+        if (lewdLv >= 12) {
             return Math.max(1, (int) (base * 0.50F));
         } else if (lewdLv >= 1) {
             return Math.max(1, (int) (base * 0.80F));
@@ -812,9 +925,26 @@ public class BodyLogicHandler {
 
         // 2. 史莱姆形态免疫高潮效果
         if (inst.is(YsmBodyMod.CLIMAX_EFFECT)) {
-            if (!player.getData(YsmBodyMod.PLAYER_BODY).hasBody()) {
+            PlayerBodyAttachment pAtt = player.getData(YsmBodyMod.PLAYER_BODY);
+            if (!pAtt.hasBody()) {
                 event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
                 return;
+            }
+            if (hasEquippedChastityLock(player) && pAtt.getChastityReleaseTicks() <= 0) {
+                int dur = Math.max(1, inst.getDuration());
+                if (inst.getAmplifier() <= 0) {
+                    // 高潮1不会生效，时间不会消失而是储存进贞操锁
+                    storeClimaxInChastityLock(player, dur);
+                    event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
+                    return;
+                } else {
+                    // 高潮2变成高潮1且时间减半，另一半时间储存进贞操锁
+                    int half = Math.max(1, dur / 2);
+                    storeClimaxInChastityLock(player, Math.max(1, dur - half));
+                    event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
+                    player.addEffect(new MobEffectInstance(YsmBodyMod.CLIMAX_EFFECT, half, 0, inst.isAmbient(), inst.isVisible(), inst.showIcon()));
+                    return;
+                }
             }
         }
 
@@ -839,6 +969,7 @@ public class BodyLogicHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEffectRemoved(MobEffectEvent.Remove event) {
+        if (event.getEffectInstance() == null) return;
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         if (event.getCure() == net.neoforged.neoforge.common.EffectCures.MILK) {
             if (event.getEffect().equals(YsmBodyMod.CLIMAX_EFFECT)
@@ -922,11 +1053,11 @@ public class BodyLogicHandler {
         player.inventoryMenu.broadcastChanges();
         playEnterBodySlimeSound(player);
 
-        // 身体淫乱度入体自动高潮 (Lv.3: 5s高潮1, Lv.8: 10s高潮1, Lv.22: 15s高潮1, Lv.24: 15s高潮2)
+        // 身体淫乱度入体自动高潮 (Lv.3: 5s高潮1, Lv.8: 10s高潮1, Lv.25: 15s高潮1, Lv.27: 15s高潮2)
         int enterLewdLv = contents.lewdnessLevel();
-        if (enterLewdLv >= 24) {
+        if (enterLewdLv >= 27) {
             applyClimaxWithReason(player, 300, 1, false, true, true, "身体极度敏感");
-        } else if (enterLewdLv >= 22) {
+        } else if (enterLewdLv >= 25) {
             applyClimaxWithReason(player, 300, 0, false, true, true, "身体极度敏感");
         } else if (enterLewdLv >= 8) {
             applyClimaxWithReason(player, 200, 0, false, true, true, "身体过于敏感");
@@ -934,8 +1065,8 @@ public class BodyLogicHandler {
             applyClimaxWithReason(player, 100, 0, false, true, true, "身体过于敏感");
         }
 
-        // Lv.30: 每当有人进入该身体时，公屏系统提示（非玩家聊天）
-        if (enterLewdLv >= 30 && player.server != null) {
+        // Lv.34: 每当有人进入该身体时，公屏系统提示（非玩家聊天）
+        if (enterLewdLv >= 34 && player.server != null) {
             String bodyName = contents.getEffectiveOverheadName();
             String playerName = player.getGameProfile().getName();
             player.server.getPlayerList().broadcastSystemMessage(
@@ -1105,9 +1236,9 @@ public class BodyLogicHandler {
         entity.setOwnerUUID(player.getUUID());
         level.addFreshEntity(entity);
 
-        // Lv.23: 脱离身体时 35% 概率被吸回；Lv.27: 提升至 60% 概率被瞬间吸回
-        float reabsorbChance = contents.lewdnessLevel() >= 27 ? 0.60F
-                : (contents.lewdnessLevel() >= 23 ? 0.35F : 0.0F);
+        // Lv.26: 脱离身体时 35% 概率被吸回；Lv.28: 提升至 70% 概率被瞬间吸回
+        float reabsorbChance = contents.lewdnessLevel() >= 28 ? 0.70F
+                : (contents.lewdnessLevel() >= 26 ? 0.35F : 0.0F);
         if (!ignoreCurse && !contents.blackHoleActive() && reabsorbChance > 0.0F
                 && player.getRandom().nextFloat() < reabsorbChance) {
             float yawRad = (float) Math.toRadians(player.getYRot());
@@ -1481,7 +1612,7 @@ public class BodyLogicHandler {
             }
         } else if (immunityTicks == -1 && climaxInst == null) {
             // Climax just ended -> start post-climax cooldown (Lv.6+ reduced by 50%: 100 ticks / 5s)
-            int cdTicks = getBodyLewdnessLevel(player) >= 6 ? 100 : 200;
+            int cdTicks = getBodyLewdnessLevel(player) >= 7 ? 100 : 200;
             att.setPostClimaxImmunityTicks(cdTicks);
             immunityTicks = cdTicks;
         }
@@ -1500,7 +1631,8 @@ public class BodyLogicHandler {
                     player.removeEffect(YsmBodyMod.CLIMAX_EFFECT);
                 }
                 BodyContents bcCharm = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
-                boolean isForcedCharm = bcCharm != null && bcCharm.specialSlot().getItem() instanceof AphrodisiacCharmItem ac && ac.isForced();
+                boolean isForcedCharm = bcCharm != null && ((bcCharm.charmSlot().getItem() instanceof AphrodisiacCharmItem ac && ac.isForced())
+                        || (bcCharm.specialSlot().getItem() instanceof AphrodisiacCharmItem ac2 && ac2.isForced()));
                 applyClimaxWithReason(player, 400, targetAmp, false, true, true, isForcedCharm ? "强制催情符" : "催情符");
                 climaxInst = player.getEffect(YsmBodyMod.CLIMAX_EFFECT);
             }
@@ -1556,7 +1688,7 @@ public class BodyLogicHandler {
             // Sentinel -1 indicates climax is currently active so ending triggers the 10s cooldown
             att.setPostClimaxImmunityTicks(-1);
             // 身体淫乱度累积：内存计数，仅在满 200 (+1积分) 时才拷贝写入 BodyContents，彻底避免每 tick 深拷贝 32 格背包
-            if (att.hasBody() && player.getPersistentData().getBoolean("YsmClimaxEligibleForLewdness")) {
+            if (att.hasBody() && player.getPersistentData().getBoolean("YsmClimaxEligibleForLewdness") && !hasLewdnessClarityCharm(player)) {
                 ItemStack eqBody = att.getEquippedBody();
                 BodyContents bc = eqBody.get(YsmBodyMod.BODY_CONTENTS.get());
                 if (bc != null && bc.lewdnessPoints() < BodyContents.MAX_LEWDNESS_POINTS) {
@@ -1613,7 +1745,7 @@ public class BodyLogicHandler {
         }
 
         // 4. Forced sneaking during BOTH Climax I and Climax II
-        if (isClimaxing && !player.isShiftKeyDown() && !(player.getVehicle() instanceof PodSeatEntity) && podDismountStandTicks <= 0) {
+        if (isClimaxing && !hasClimaxClarityCharm(player) && !player.isShiftKeyDown() && !(player.getVehicle() instanceof PodSeatEntity) && podDismountStandTicks <= 0) {
             player.setShiftKeyDown(true);
         }
 
@@ -1806,13 +1938,13 @@ public class BodyLogicHandler {
                 int eggLewdLv = getBodyLewdnessLevel(player);
                 int cd = att.getClimaxCooldownTicks();
                 int baseMaxCd = (gear == 1) ? 6000 : (gear == 3 ? 600 : 3600);
-                int maxCdForGear = eggLewdLv >= 11 ? (int) (baseMaxCd * 0.50F) : (eggLewdLv >= 1 ? (int) (baseMaxCd * 0.80F) : baseMaxCd);
+                int maxCdForGear = eggLewdLv >= 12 ? (int) (baseMaxCd * 0.50F) : (eggLewdLv >= 1 ? (int) (baseMaxCd * 0.80F) : baseMaxCd);
                 if (cd < 0 || cd > maxCdForGear) {
                     att.setClimaxCooldownTicks(getRandomCooldownForGear(srvLevel, gear, eggLewdLv));
                 } else if (cd == 0) {
                     int amp = activeEgg.aphrodisiac() ? 1 : 0;
                     boolean sustained = activeEgg.aphrodisiac() || gear == 3;
-                    int dur = sustained ? 400 : 200;
+                    int dur = sustained ? 400 : (200 + getToyClimaxBonusTicks(eggLewdLv));
                     att.setEggClimaxSustained(sustained);
                     BodyContents bcEgg = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
                     String eggReason = "体内的跳蛋";
@@ -1856,15 +1988,17 @@ public class BodyLogicHandler {
                         SoundEvents.SLIME_SQUISH_SMALL, SoundSource.PLAYERS, 0.35F, 1.35F);
 
                 if (srvLevel.random.nextInt(100) < curChance) {
-                    DildoItem.setCurrentChance(dildoStack, 5);
+                    DildoItem.setCurrentChance(dildoStack, 2);
                     ItemStack updatedBody = att.getEquippedBody().copy();
                     updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), dildoContents.withSpecialSlot(dildoStack));
                     att.setEquippedBody(updatedBody);
                     syncPlayerState(player);
                     String reason = dildoStack.is(YsmBodyMod.VIBRATING_DILDO.get()) ? "体内的震动假阴茎" : "体内的假阴茎";
-                    applyClimaxWithReason(player, 300, 0, false, true, true, reason);
+                    int dildoDur = 300 + getToyClimaxBonusTicks(getBodyLewdnessLevel(player));
+                    applyClimaxWithReason(player, dildoDur, 0, false, true, true, reason);
                 } else {
-                    int nextChance = Math.min(100, curChance + 5);
+                    int step = (curChance < 20) ? 2 : 5;
+                    int nextChance = Math.min(100, curChance + step);
                     DildoItem.setCurrentChance(dildoStack, nextChance);
                     ItemStack updatedBody = att.getEquippedBody().copy();
                     updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), dildoContents.withSpecialSlot(dildoStack));
@@ -1872,6 +2006,10 @@ public class BodyLogicHandler {
                     syncPlayerState(player);
                 }
             }
+        }
+
+        if (att.getChastityReleaseTicks() > 0) {
+            att.setChastityReleaseTicks(att.getChastityReleaseTicks() - 1);
         }
 
         // --- 身体淫乱度 Lv.1~30 持续逻辑 ---
@@ -1906,24 +2044,18 @@ public class BodyLogicHandler {
                         SoundEvents.BUBBLE_COLUMN_BUBBLE_POP, SoundSource.PLAYERS, 0.25F, 1.30F);
             }
 
-            // Lv.10: 裆部发出粉色的荧光
-            if (lewdLv >= 10 && player.tickCount % 6 == 0) {
+            // Lv.11: 裆部发出粉色的荧光
+            if (lewdLv >= 11 && player.tickCount % 6 == 0) {
                 srvLevel.sendParticles(PINK_CROTCH_GLOW,
                         player.getX(), crotchY, player.getZ(),
                         2, 0.09, 0.05, 0.09, 0.0);
             }
 
-            // Lv.7 / Lv.14: 体内未塞着激活的跳蛋或激活的震动假阴茎时获得虚弱与挖掘疲劳 (Lv.7: I级, Lv.14+: II级)
+            // Lv.10 / Lv.16 / Lv.31: 体内未塞着激活的跳蛋或激活的震动假阴茎时的惩罚
             AttributeInstance noEggSpeed = player.getAttribute(Attributes.MOVEMENT_SPEED);
-            if (noEggSpeed != null && noEggSpeed.hasModifier(LEWD_NO_EGG_IMMOBILIZE_ID)) {
-                noEggSpeed.removeModifier(LEWD_NO_EGG_IMMOBILIZE_ID);
-            }
             AttributeInstance noEggJump = player.getAttribute(Attributes.JUMP_STRENGTH);
-            if (noEggJump != null && noEggJump.hasModifier(LEWD_NO_EGG_JUMP_ID)) {
-                noEggJump.removeModifier(LEWD_NO_EGG_JUMP_ID);
-            }
-            if (lewdLv >= 7 && !hasEggPlug) {
-                int debuffAmp = (lewdLv >= 14) ? 1 : 0;
+            if (lewdLv >= 10 && !hasEggPlug) {
+                int debuffAmp = (lewdLv >= 16) ? 1 : 0;
                 MobEffectInstance w = player.getEffect(MobEffects.WEAKNESS);
                 if (w == null || w.getAmplifier() < debuffAmp || w.getDuration() <= 10) {
                     player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, debuffAmp, true, false, true));
@@ -1932,16 +2064,43 @@ public class BodyLogicHandler {
                 if (f == null || f.getAmplifier() < debuffAmp || f.getDuration() <= 10) {
                     player.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, 40, debuffAmp, true, false, true));
                 }
+                if (lewdLv >= 31) {
+                    if (noEggSpeed != null && !noEggSpeed.hasModifier(LEWD_NO_EGG_IMMOBILIZE_ID)) {
+                        noEggSpeed.addTransientModifier(new AttributeModifier(LEWD_NO_EGG_IMMOBILIZE_ID, -1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+                    }
+                    if (noEggJump != null && !noEggJump.hasModifier(LEWD_NO_EGG_JUMP_ID)) {
+                        noEggJump.addTransientModifier(new AttributeModifier(LEWD_NO_EGG_JUMP_ID, -1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+                    }
+                    Vec3 v = player.getDeltaMovement();
+                    if (v.x != 0.0 || v.z != 0.0) {
+                        player.setDeltaMovement(0.0, v.y, 0.0);
+                        player.hurtMarked = true;
+                    }
+                } else {
+                    if (noEggSpeed != null && noEggSpeed.hasModifier(LEWD_NO_EGG_IMMOBILIZE_ID)) {
+                        noEggSpeed.removeModifier(LEWD_NO_EGG_IMMOBILIZE_ID);
+                    }
+                    if (noEggJump != null && noEggJump.hasModifier(LEWD_NO_EGG_JUMP_ID)) {
+                        noEggJump.removeModifier(LEWD_NO_EGG_JUMP_ID);
+                    }
+                }
+            } else {
+                if (noEggSpeed != null && noEggSpeed.hasModifier(LEWD_NO_EGG_IMMOBILIZE_ID)) {
+                    noEggSpeed.removeModifier(LEWD_NO_EGG_IMMOBILIZE_ID);
+                }
+                if (noEggJump != null && noEggJump.hasModifier(LEWD_NO_EGG_JUMP_ID)) {
+                    noEggJump.removeModifier(LEWD_NO_EGG_JUMP_ID);
+                }
             }
 
-            // Lv.13 / Lv.17 / Lv.25: 定期向公屏发送淫荡的话
-            if (lewdLv >= 13) {
-                int chatInterval = lewdLv >= 25 ? 2400 : (lewdLv >= 17 ? 3600 : 6000);
+            // Lv.15 / Lv.19 / Lv.29: 定期向公屏发送淫荡的话
+            if (lewdLv >= 15) {
+                int chatInterval = lewdLv >= 29 ? 2400 : (lewdLv >= 19 ? 3600 : 6000);
                 int autoChatTicks = player.getPersistentData().getInt("YsmAutoLewdChatTicks") + 1;
                 if (autoChatTicks >= chatInterval) {
                     autoChatTicks = 0;
                     String line = LewdSpeechData.getRandomLine(player.getRandom());
-                    String formatted = (lewdLv >= 19) ? ("§d" + line) : line;
+                    String formatted = (lewdLv >= 20) ? ("§d" + line) : line;
                     player.server.getPlayerList().broadcastSystemMessage(
                             Component.literal("<" + player.getDisplayName().getString() + "> " + formatted),
                             false
@@ -1950,8 +2109,8 @@ public class BodyLogicHandler {
                 player.getPersistentData().putInt("YsmAutoLewdChatTicks", autoChatTicks);
             }
 
-            // Lv.20: 连续跑步/跳跃/击打累计兴奋度，达到上限触发高潮
-            if (lewdLv >= 20) {
+            // Lv.22: 连续跑步/跳跃/击打累计兴奋度，达到上限触发高潮
+            if (lewdLv >= 22) {
                 int arousal = att.getLewdArousal();
                 int prevArousal = arousal;
                 if (player.tickCount % 20 == 0) {
@@ -1979,8 +2138,8 @@ public class BodyLogicHandler {
                 syncPostTrainState(player);
             }
 
-            // Lv.28: 无法装备除洗脑员战斗服和洗脑员下装以外的装备；穿戴后移动极易高潮，继续行动概率高潮2
-            if (lewdLv >= 28) {
+            // Lv.32: 无法装备除洗脑员战斗服和洗脑员下装以外的装备；穿戴后移动极易高潮，继续行动概率高潮2
+            if (lewdLv >= 32) {
                 boolean ejectedArmor = false;
                 for (EquipmentSlot eqSlot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
                     ItemStack armorStack = player.getItemBySlot(eqSlot);
@@ -2853,7 +3012,7 @@ public class BodyLogicHandler {
 
     private static void addLewdArousalOnAction(ServerPlayer player, int amount) {
         if (player == null || player.isSpectator()) return;
-        if (getBodyLewdnessLevel(player) < 20) return;
+        if (getBodyLewdnessLevel(player) < 22) return;
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         if (att.getPostClimaxImmunityTicks() > 0 || player.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) return;
         int next = Math.min(100, att.getLewdArousal() + amount);
@@ -2873,7 +3032,7 @@ public class BodyLogicHandler {
         if (!event.getItemStack().isEmpty()) return;
         if (!(event.getEntity() instanceof ServerPlayer actor) || !(event.getTarget() instanceof ServerPlayer target)) return;
         if (actor == target) return;
-        if (getBodyLewdnessLevel(target) >= 16) {
+        if (getBodyLewdnessLevel(target) >= 18) {
             PlayerBodyAttachment tAtt = target.getData(YsmBodyMod.PLAYER_BODY);
             if (tAtt.getPostClimaxImmunityTicks() <= 0) {
                 applyClimaxWithReason(target, 160, 0, false, true, true, "被" + actor.getGameProfile().getName() + "抚摸");
@@ -2974,7 +3133,7 @@ public class BodyLogicHandler {
         }
 
         // 洗脑员下装 或 身体淫乱度 Lv.15+：高潮 I 自动升级为高潮 II
-        boolean lv15Upgrade = getBodyLewdnessLevel(player) >= 15;
+        boolean lv15Upgrade = getBodyLewdnessLevel(player) >= 17;
         if (inst.getAmplifier() == 0 && (HollowBodyEntity.isBrainwashLeggings(player.getItemBySlot(EquipmentSlot.LEGS)) || lv15Upgrade)) {
             UPGRADING_CLIMAX_GUARD.set(true);
             INTERNAL_CLIMAX_ANNOUNCED.set(true);
@@ -3023,11 +3182,23 @@ public class BodyLogicHandler {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onUseChastityKeyItem(PlayerInteractEvent.RightClickItem event) {
+        if (event.getLevel().isClientSide || !(event.getEntity() instanceof ServerPlayer sp)) return;
+        ItemStack st = event.getItemStack();
+        if (st.is(YsmBodyMod.CHASTITY_KEY.get())) {
+            if (tryUnlockChastityLockWithItem(sp, st)) {
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                event.setCanceled(true);
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onServerChat(ServerChatEvent event) {
         ServerPlayer player = event.getPlayer();
         if (player == null) return;
         int lewdLv = getBodyLewdnessLevel(player);
-        String pinkPrefix = (lewdLv >= 19) ? "§d" : "";
+        String pinkPrefix = (lewdLv >= 20) ? "§d" : "";
         if (player.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) {
             String raw = event.getRawText();
             int len = (raw == null) ? 1 : Math.max(1, raw.codePointCount(0, raw.length()));
@@ -3036,14 +3207,16 @@ public class BodyLogicHandler {
         } else if (hasLewdSpeech(player)) {
             String transformed = pinkPrefix + LewdSpeechData.getRandomLine(player.getRandom());
             event.setMessage(Component.literal(transformed));
-        } else if (lewdLv >= 18 && player.getRandom().nextFloat() < 0.45F) {
+        } else if (lewdLv >= 21 && player.getRandom().nextFloat() < 0.45F) {
             String transformed = pinkPrefix + buildInterruptedMoan(player.getRandom(), event.getRawText());
             event.setMessage(Component.literal(transformed));
-            addBodyLewdnessPoints(player, 1);
+            if (!hasLewdnessClarityCharm(player)) {
+                addBodyLewdnessPoints(player, 1);
+            }
         } else if (lewdLv >= 9) {
             String transformed = pinkPrefix + insertGentleMoans(player.getRandom(), event.getRawText());
             event.setMessage(Component.literal(transformed));
-        } else if (lewdLv >= 19) {
+        } else if (lewdLv >= 20) {
             event.setMessage(Component.literal(pinkPrefix + event.getRawText()));
         }
     }

@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "FDF",
+    "DCD",
+    "EAE"
+  ],
+  "key": {
+    "F": { "item": "minecraft:feather" },
+    "D": { "item": "minecraft:diamond" },
+    "C": { "item": "ysmbody:climax_clarity_charm" },
+    "E": { "item": "minecraft:emerald_block" },
+    "A": { "item": "minecraft:nether_star" }
+  },
+  "result": {
+    "id": "ysmbody:lewdness_clarity_charm",
+    "count": 1
+  }
+}

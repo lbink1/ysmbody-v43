@@ -5,6 +5,7 @@ import com.example.ysmbody.data.BodyContents;
 import com.example.ysmbody.data.PlayerBodyAttachment;
 import com.example.ysmbody.data.RemoteEggData;
 import com.example.ysmbody.item.AphrodisiacCharmItem;
+import com.example.ysmbody.item.ClarityCharmItem;
 import com.example.ysmbody.entity.HollowBodyEntity;
 import com.example.ysmbody.logic.BodyLogicHandler;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -24,7 +25,7 @@ public class BodyStatusMenu extends AbstractContainerMenu {
     public BodyStatusMenu(int containerId, Inventory playerInv) {
         super(YsmBodyMod.BODY_STATUS_MENU.get(), containerId);
         this.player = playerInv.player;
-        this.specialContainer = new SimpleContainer(1) {
+        this.specialContainer = new SimpleContainer(3) {
             @Override
             public void setChanged() {
                 super.setChanged();
@@ -35,18 +36,70 @@ public class BodyStatusMenu extends AbstractContainerMenu {
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         if (att.hasBody()) {
             BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
-            if (contents != null && !contents.specialSlot().isEmpty()) {
-                this.specialContainer.setItem(0, contents.specialSlot().copy());
+            if (contents != null) {
+                if (!contents.specialSlot().isEmpty()) {
+                    this.specialContainer.setItem(0, contents.specialSlot().copy());
+                }
+                if (!contents.charmSlot().isEmpty()) {
+                    this.specialContainer.setItem(1, contents.charmSlot().copy());
+                }
+                if (!contents.chastitySlot().isEmpty()) {
+                    this.specialContainer.setItem(2, contents.chastitySlot().copy());
+                }
             }
         }
 
-        // Slot 0: Special accessory slot inside the Body GUI (centered at x=112, y=68 in 240x194 panel)
-        this.addSlot(new Slot(this.specialContainer, 0, 112, 68) {
+        // Slot 0: 玩具栏 (x=76, y=68)
+        this.addSlot(new Slot(this.specialContainer, 0, 76, 68) {
             @Override
             public boolean mayPlace(ItemStack stack) {
                 PlayerBodyAttachment curAtt = player.getData(YsmBodyMod.PLAYER_BODY);
                 if (!curAtt.hasBody() || BodyLogicHandler.isWearingHollowBody(player)) return false;
-                return isSpecialAccessory(stack);
+                return isToyAccessory(stack);
+            }
+
+            @Override
+            public boolean mayPickup(Player p) {
+                PlayerBodyAttachment curAtt = p.getData(YsmBodyMod.PLAYER_BODY);
+                if (!curAtt.hasBody()) return false;
+                return !isSpecialSlotLocked(p, this.getItem());
+            }
+
+            @Override
+            public int getMaxStackSize() {
+                return 1;
+            }
+        });
+
+        // Slot 1: 符文栏 (x=112, y=68)
+        this.addSlot(new Slot(this.specialContainer, 1, 112, 68) {
+            @Override
+            public boolean mayPlace(ItemStack stack) {
+                PlayerBodyAttachment curAtt = player.getData(YsmBodyMod.PLAYER_BODY);
+                if (!curAtt.hasBody() || BodyLogicHandler.isWearingHollowBody(player)) return false;
+                return isCharmAccessory(stack);
+            }
+
+            @Override
+            public boolean mayPickup(Player p) {
+                PlayerBodyAttachment curAtt = p.getData(YsmBodyMod.PLAYER_BODY);
+                if (!curAtt.hasBody()) return false;
+                return !isSpecialSlotLocked(p, this.getItem());
+            }
+
+            @Override
+            public int getMaxStackSize() {
+                return 1;
+            }
+        });
+
+        // Slot 2: 贞操带栏 (x=148, y=68)
+        this.addSlot(new Slot(this.specialContainer, 2, 148, 68) {
+            @Override
+            public boolean mayPlace(ItemStack stack) {
+                PlayerBodyAttachment curAtt = player.getData(YsmBodyMod.PLAYER_BODY);
+                if (!curAtt.hasBody() || BodyLogicHandler.isWearingHollowBody(player)) return false;
+                return isChastityAccessory(stack);
             }
 
             @Override
@@ -75,12 +128,26 @@ public class BodyStatusMenu extends AbstractContainerMenu {
         }
     }
 
-    public static boolean isSpecialAccessory(ItemStack stack) {
+    public static boolean isToyAccessory(ItemStack stack) {
         return !stack.isEmpty() && (stack.is(YsmBodyMod.VIBRATOR_EGG.get())
                 || stack.is(YsmBodyMod.REMOTE_VIBRATOR_EGG.get())
                 || stack.is(YsmBodyMod.DILDO.get())
-                || stack.is(YsmBodyMod.VIBRATING_DILDO.get())
-                || stack.getItem() instanceof AphrodisiacCharmItem);
+                || stack.is(YsmBodyMod.VIBRATING_DILDO.get()));
+    }
+
+    public static boolean isCharmAccessory(ItemStack stack) {
+        return !stack.isEmpty() && (stack.getItem() instanceof AphrodisiacCharmItem
+                || stack.getItem() instanceof ClarityCharmItem);
+    }
+
+    public static boolean isChastityAccessory(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+        return id.contains("chastity");
+    }
+
+    public static boolean isSpecialAccessory(ItemStack stack) {
+        return isToyAccessory(stack) || isCharmAccessory(stack) || isChastityAccessory(stack);
     }
 
     public static boolean isSpecialSlotLocked(Player p, ItemStack stack) {
@@ -97,7 +164,7 @@ public class BodyStatusMenu extends AbstractContainerMenu {
             // Forced aphrodisiac charm can only be removed by self if holding Mystic Totem in offhand
             return p == null || !p.getOffhandItem().is(YsmBodyMod.MYSTIC_TOTEM.get()) || !YsmBodyMod.isValidNewTotem(p.getOffhandItem());
         }
-        if (p != null && BodyLogicHandler.getBodyLewdnessLevel(p) >= 26 && !BodyLogicHandler.hasHolyWaterUnlock(p)) {
+        if (p != null && BodyLogicHandler.getBodyLewdnessLevel(p) >= 30 && !BodyLogicHandler.hasHolyWaterUnlock(p)) {
             return true;
         }
         return false;
@@ -107,12 +174,24 @@ public class BodyStatusMenu extends AbstractContainerMenu {
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         if (att.hasBody()) {
             BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
-            ItemStack latest = (contents != null) ? contents.specialSlot().copy() : ItemStack.EMPTY;
-            if (!ItemStack.matches(this.specialContainer.getItem(0), latest)) {
-                this.specialContainer.setItem(0, latest);
+            ItemStack latest0 = (contents != null) ? contents.specialSlot().copy() : ItemStack.EMPTY;
+            ItemStack latest1 = (contents != null) ? contents.charmSlot().copy() : ItemStack.EMPTY;
+            ItemStack latest2 = (contents != null) ? contents.chastitySlot().copy() : ItemStack.EMPTY;
+            if (!ItemStack.matches(this.specialContainer.getItem(0), latest0)) {
+                this.specialContainer.setItem(0, latest0);
             }
-        } else if (!this.specialContainer.getItem(0).isEmpty()) {
-            this.specialContainer.setItem(0, ItemStack.EMPTY);
+            if (!ItemStack.matches(this.specialContainer.getItem(1), latest1)) {
+                this.specialContainer.setItem(1, latest1);
+            }
+            if (!ItemStack.matches(this.specialContainer.getItem(2), latest2)) {
+                this.specialContainer.setItem(2, latest2);
+            }
+        } else {
+            for (int i = 0; i < 3; i++) {
+                if (!this.specialContainer.getItem(i).isEmpty()) {
+                    this.specialContainer.setItem(i, ItemStack.EMPTY);
+                }
+            }
         }
     }
 
@@ -123,10 +202,15 @@ public class BodyStatusMenu extends AbstractContainerMenu {
         BodyContents contents = body.get(YsmBodyMod.BODY_CONTENTS.get());
         if (contents == null) return;
 
-        ItemStack currentSpecial = this.specialContainer.getItem(0).copy();
-        if (!ItemStack.matches(contents.specialSlot(), currentSpecial)) {
+        ItemStack cur0 = this.specialContainer.getItem(0).copy();
+        ItemStack cur1 = this.specialContainer.getItem(1).copy();
+        ItemStack cur2 = this.specialContainer.getItem(2).copy();
+        if (!ItemStack.matches(contents.specialSlot(), cur0)
+                || !ItemStack.matches(contents.charmSlot(), cur1)
+                || !ItemStack.matches(contents.chastitySlot(), cur2)) {
             ItemStack updatedBody = body.copy();
-            updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withSpecialSlot(currentSpecial));
+            updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(),
+                    contents.withSpecialSlot(cur0).withCharmSlot(cur1).withChastitySlot(cur2));
             att.setEquippedBody(updatedBody);
             if (player instanceof ServerPlayer serverPlayer) {
                 BodyLogicHandler.syncPlayerState(serverPlayer);
@@ -148,18 +232,24 @@ public class BodyStatusMenu extends AbstractContainerMenu {
             ItemStack slotStack = slot.getItem();
             itemstack = slotStack.copy();
             PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
-            if (index == 0) {
+            if (index >= 0 && index <= 2) {
                 if (isSpecialSlotLocked(player, slotStack)) {
                     return ItemStack.EMPTY;
                 }
-                if (!this.moveItemStackTo(slotStack, 1, 37, true)) {
+                if (!this.moveItemStackTo(slotStack, 3, 39, true)) {
                     return ItemStack.EMPTY;
                 }
             } else {
-                if (!att.hasBody() || !isSpecialAccessory(slotStack)) {
+                if (!att.hasBody()) {
                     return ItemStack.EMPTY;
                 }
-                if (!this.moveItemStackTo(slotStack, 0, 1, false)) {
+                if (isToyAccessory(slotStack)) {
+                    if (!this.moveItemStackTo(slotStack, 0, 1, false)) return ItemStack.EMPTY;
+                } else if (isCharmAccessory(slotStack)) {
+                    if (!this.moveItemStackTo(slotStack, 1, 2, false)) return ItemStack.EMPTY;
+                } else if (isChastityAccessory(slotStack)) {
+                    if (!this.moveItemStackTo(slotStack, 2, 3, false)) return ItemStack.EMPTY;
+                } else {
                     return ItemStack.EMPTY;
                 }
             }
@@ -176,22 +266,25 @@ public class BodyStatusMenu extends AbstractContainerMenu {
     @Override
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
-        if (slotId == 0) {
+        if (slotId >= 0 && slotId <= 2) {
             if (!att.hasBody()) {
                 return;
             }
-            ItemStack currentSlot0 = this.specialContainer.getItem(0);
-            if (isSpecialSlotLocked(player, currentSlot0)) {
+            ItemStack currentSlot = this.specialContainer.getItem(slotId);
+            if (isSpecialSlotLocked(player, currentSlot)) {
                 return;
             }
             if (clickType == ClickType.SWAP) {
                 ItemStack swapTarget = (button == 40) ? player.getOffhandItem() : player.getInventory().getItem(button);
-                if (!swapTarget.isEmpty() && !isSpecialAccessory(swapTarget)) {
-                    return;
+                if (!swapTarget.isEmpty()) {
+                    boolean allowed = (slotId == 0 && isToyAccessory(swapTarget))
+                            || (slotId == 1 && isCharmAccessory(swapTarget))
+                            || (slotId == 2 && isChastityAccessory(swapTarget));
+                    if (!allowed) return;
                 }
             }
         }
-        if (!att.hasBody() && slotId >= 1 && slotId <= 27) {
+        if (!att.hasBody() && slotId >= 3 && slotId <= 29) {
             return;
         }
         super.clicked(slotId, button, clickType, player);
@@ -199,7 +292,7 @@ public class BodyStatusMenu extends AbstractContainerMenu {
 
     @Override
     public boolean canTakeItemForPickAll(ItemStack stack, Slot slot) {
-        if (slot.index == 0) {
+        if (slot.index >= 0 && slot.index <= 2) {
             if (!player.getData(YsmBodyMod.PLAYER_BODY).hasBody() || isSpecialSlotLocked(player, slot.getItem())) {
                 return false;
             }

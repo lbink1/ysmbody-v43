@@ -116,5 +116,15 @@
     "item.ysmbody.vibrating_dildo": "震动假阴茎",
     "tooltip.ysmbody.dildo_hint": "装备在身体特殊装备栏，每次下蹲摩擦都会累加高潮概率",
     "tooltip.ysmbody.vibrating_dildo_hint": "兼具下蹲摩擦累加与跳蛋遥控器无线震动功能",
-    "tooltip.ysmbody.dildo_chance": "当前下蹲高潮概率: %d%%"
+    "tooltip.ysmbody.dildo_chance": "当前下蹲高潮概率: %d%%",
+    "item.ysmbody.climax_clarity_charm": "高潮清醒符",
+    "item.ysmbody.lewdness_clarity_charm": "淫乱清醒符",
+    "item.ysmbody.saintess_potion": "圣女药水",
+    "tooltip.ysmbody.climax_clarity_charm_hint": "装备在符文栏后，高潮时仍能保持理智，不会视野模糊也不会强制下蹲",
+    "tooltip.ysmbody.lewdness_clarity_charm_hint": "装备在符文栏后，高潮时保持理智（无模糊/下蹲），且高潮不再增加身体淫乱度",
+    "tooltip.ysmbody.saintess_potion_hint": "饮用后将当前穿戴身体的淫乱度彻底净化归零",
+    "item.ysmbody.chastity_lock": "粉色贞操带",
+    "item.ysmbody.chastity_key": "贞操带钥匙",
+    "tooltip.ysmbody.chastity_lock_hint": "佩戴粉色贞操带时高潮I不生效、高潮II变I且时间减半并储存(上限5分钟, 超限原地高潮); 仅贞操带钥匙可解除",
+    "tooltip.ysmbody.chastity_key_hint": "右键解除粉色贞操带，立即触发高潮II并释放全部储存的高潮时间"
 }

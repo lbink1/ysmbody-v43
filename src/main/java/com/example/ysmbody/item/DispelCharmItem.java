@@ -40,15 +40,20 @@ public class DispelCharmItem extends Item {
         }
         ItemStack body = att.getEquippedBody();
         BodyContents contents = body.get(YsmBodyMod.BODY_CONTENTS.get());
-        if (contents == null || contents.specialSlot().isEmpty()) {
+        if (contents == null) {
             return InteractionResult.PASS;
         }
 
-        ItemStack special = contents.specialSlot();
-        if (special.getItem() instanceof AphrodisiacCharmItem charm && charm.isForced()) {
-            ItemStack ejected = special.copy();
+        boolean inCharmSlot = !contents.charmSlot().isEmpty()
+                && contents.charmSlot().getItem() instanceof AphrodisiacCharmItem c1 && c1.isForced();
+        boolean inLegacySpecial = !inCharmSlot && !contents.specialSlot().isEmpty()
+                && contents.specialSlot().getItem() instanceof AphrodisiacCharmItem c2 && c2.isForced();
+        if (inCharmSlot || inLegacySpecial) {
+            ItemStack ejected = inCharmSlot ? contents.charmSlot().copy() : contents.specialSlot().copy();
             ItemStack updatedBody = body.copy();
-            updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withSpecialSlot(ItemStack.EMPTY));
+            updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), inCharmSlot
+                    ? contents.withCharmSlot(ItemStack.EMPTY)
+                    : contents.withSpecialSlot(ItemStack.EMPTY));
             att.setEquippedBody(updatedBody);
             BodyLogicHandler.syncPlayerState(targetPlayer);
 

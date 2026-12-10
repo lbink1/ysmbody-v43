@@ -19,7 +19,52 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
+    private static final String[] LEWD_EFFECT_DESCS = {
+            "Lv.1 玩具触发高潮时间-20%",
+            "Lv.2 无跳蛋也会自己滴水",
+            "Lv.3 入体自动高潮I (5s)",
+            "Lv.4 走路偶尔发出啾啾声",
+            "Lv.5 玩具高潮时长+5s",
+            "Lv.6 洗脑舱更易高潮且更久",
+            "Lv.7 高潮不应期减少50%",
+            "Lv.8 入体自动高潮I (10s)",
+            "Lv.9 说话夹杂娇喘与♡",
+            "Lv.10 未塞激活玩具虚弱/疲劳I",
+            "Lv.11 裆部发出粉色荧光",
+            "Lv.12 玩具触发高潮时间-50%",
+            "Lv.13 玩具高潮时长+10s",
+            "Lv.14 空体怪移速变快",
+            "Lv.15 每5分钟公屏发淫语",
+            "Lv.16 未塞激活玩具虚弱/疲劳II",
+            "Lv.17 普通高潮直接升为高潮II",
+            "Lv.18 被他人空手右键即高潮",
+            "Lv.19 每3分钟公屏发淫语",
+            "Lv.20 公屏发言变为粉色",
+            "Lv.21 说话被打断成淫叫+淫乱度",
+            "Lv.22 激烈运动累计发情高潮",
+            "Lv.23 玩具高潮时长+15s",
+            "Lv.23+ 粉色贞操带: 屏蔽高潮I, 高潮II降为I且时间减半并储存(上限5分钟, 超限原地高潮)",
+            "Lv.23+ 贞操带钥匙: 解除粉色贞操带并立即触发高潮II释放全部储存时间",
+            "Lv.24 高潮期间无法离开身体",
+            "Lv.25 入体自动高潮I (15s)",
+            "Lv.26 离体35%概率被吸回",
+            "Lv.27 入体自动高潮II (15s)",
+            "Lv.28 离体70%概率被吸回",
+            "Lv.29 每2分钟公屏发淫语",
+            "Lv.30 特殊栏物品需喝圣水取出",
+            "Lv.31 未塞激活玩具无法行动",
+            "Lv.32 仅限洗脑服/裤且移动易高潮",
+            "Lv.33 可产出高纯度淫水(效果翻倍)",
+            "Lv.34 入体全服播报肉便器上线"
+    };
+
     private Button detachBtn;
+    private Button effectsToggleBtn;
+    private Button prevPageBtn;
+    private Button nextPageBtn;
+    private boolean showEffectsPanel = false;
+    private int effectsPage = 0;
+    private static final int EFFECTS_PER_PAGE = 10;
 
     public BodyStatusScreen(BodyStatusMenu menu, Inventory playerInv, Component title) {
         super(menu, playerInv, title);
@@ -38,6 +83,37 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
             this.onClose();
         }).bounds(left + 20, top + 88, 200, 18).build();
         this.addRenderableWidget(detachBtn);
+
+        effectsToggleBtn = Button.builder(Component.literal("§d淫乱效果"), b -> {
+            showEffectsPanel = !showEffectsPanel;
+            updateEffectNavButtons();
+        }).bounds(left + 174, top + 24, 54, 18).build();
+        this.addRenderableWidget(effectsToggleBtn);
+
+        int panelLeft = left + this.imageWidth + 4;
+        prevPageBtn = Button.builder(Component.literal("<"), b -> {
+            if (effectsPage > 0) effectsPage--;
+            updateEffectNavButtons();
+        }).bounds(panelLeft + 6, top + this.imageHeight - 22, 24, 16).build();
+
+        nextPageBtn = Button.builder(Component.literal(">"), b -> {
+            int maxPage = Math.max(0, (LEWD_EFFECT_DESCS.length - 1) / EFFECTS_PER_PAGE);
+            if (effectsPage < maxPage) effectsPage++;
+            updateEffectNavButtons();
+        }).bounds(panelLeft + 150, top + this.imageHeight - 22, 24, 16).build();
+
+        this.addRenderableWidget(prevPageBtn);
+        this.addRenderableWidget(nextPageBtn);
+        updateEffectNavButtons();
+    }
+
+    private void updateEffectNavButtons() {
+        if (prevPageBtn == null || nextPageBtn == null) return;
+        prevPageBtn.visible = showEffectsPanel;
+        nextPageBtn.visible = showEffectsPanel;
+        int maxPage = Math.max(0, (LEWD_EFFECT_DESCS.length - 1) / EFFECTS_PER_PAGE);
+        prevPageBtn.active = showEffectsPanel && effectsPage > 0;
+        nextPageBtn.active = showEffectsPanel && effectsPage < maxPage;
     }
 
     @Override
@@ -55,28 +131,42 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
         graphics.fill(bodySlotX, bodySlotY, bodySlotX + 20, bodySlotY + 20, 0xFF2D3548);
         graphics.renderOutline(bodySlotX, bodySlotY, 20, 20, 0xFF99B2E6);
 
-        // Special accessory slot frame (aligned with Slot 0 at x=112, y=68)
-        int spX = left + 111;
+        // 3 Special accessory slot frames: Slot 0 (玩具), Slot 1 (符文), Slot 2 (贞操带)
+        int[] spXs = {left + 75, left + 111, left + 147};
+        int[] spColors = {0xFFE582B5, 0xFF64D2FF, 0xFFFF66B2};
         int spY = top + 67;
-        graphics.fill(spX, spY, spX + 18, spY + 18, 0xFF262D3F);
-        graphics.renderOutline(spX, spY, 18, 18, 0xFFE5B567);
+        for (int i = 0; i < 3; i++) {
+            graphics.fill(spXs[i], spY, spXs[i] + 18, spY + 18, 0xFF262D3F);
+            graphics.renderOutline(spXs[i], spY, 18, 18, spColors[i]);
+        }
 
-        // Player inventory & hotbar slot backgrounds
-        for (int i = 1; i < this.menu.slots.size(); i++) {
+        // Player inventory & hotbar slot backgrounds (slots 3..38)
+        for (int i = 3; i < this.menu.slots.size(); i++) {
             Slot s = this.menu.slots.get(i);
             int sx = left + s.x - 1;
             int sy = top + s.y - 1;
             graphics.fill(sx, sy, sx + 18, sy + 18, 0xFF232836);
             graphics.renderOutline(sx, sy, 18, 18, 0xFF4A5572);
         }
+
+        // Side panel for viewing unlocked lewdness effects
+        if (showEffectsPanel) {
+            int pX = left + this.imageWidth + 4;
+            int pW = 180;
+            graphics.fill(pX, top, pX + pW, top + this.imageHeight, 0xEE181224);
+            graphics.renderOutline(pX, top, pW, this.imageHeight, 0xFFFF66B2);
+        }
     }
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         graphics.drawCenteredString(this.font, "§b§l当前身体状态", this.imageWidth / 2, 8, 0xFFFFFF);
-        graphics.drawCenteredString(this.font, "§6特殊装备栏", this.imageWidth / 2, 56, 0xE5B567);
+        graphics.drawCenteredString(this.font, "§d玩具", 84, 56, 0xE582B5);
+        graphics.drawCenteredString(this.font, "§b符文", 120, 56, 0x64D2FF);
+        graphics.drawCenteredString(this.font, "§d贞操带", 156, 56, 0xFF66B2);
 
         Minecraft mc = Minecraft.getInstance();
+        int curLewdLv = 0;
         if (mc.player != null) {
             PlayerBodyAttachment att = mc.player.getData(YsmBodyMod.PLAYER_BODY);
             ItemStack body = att.getEquippedBody();
@@ -92,18 +182,18 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
                 }
                 BodyContents contents = body.get(YsmBodyMod.BODY_CONTENTS.get());
                 if (contents != null) {
-                    graphics.drawString(this.font, "§f模型: §e" + contents.modelDisplayName(), bodySlotX + 28, bodySlotY - 1, 0xFFFFFF);
-                    graphics.drawString(this.font, "§f署名: §6" + contents.getEffectiveOverheadName(), bodySlotX + 28, bodySlotY + 9, 0xFFFFFF);
-                    String lewdText = contents.lewdnessLevel() >= BodyContents.MAX_LEWDNESS_LEVEL
-                            ? ("§d淫乱度: Lv." + contents.lewdnessLevel() + " §5(MAX)")
-                            : ("§d淫乱度: Lv." + contents.lewdnessLevel() + " §7(" + contents.lewdnessPointsInCurrentLevel() + "/10)");
-                    graphics.drawString(this.font, lewdText, bodySlotX + 28, bodySlotY + 19, 0xFFFFFF);
+                    curLewdLv = contents.lewdnessLevel();
+                    graphics.drawString(this.font, "§f模型: §e" + contents.modelDisplayName(), bodySlotX + 26, bodySlotY - 1, 0xFFFFFF);
+                    graphics.drawString(this.font, "§f署名: §6" + contents.getEffectiveOverheadName(), bodySlotX + 26, bodySlotY + 9, 0xFFFFFF);
+                    String lewdText = curLewdLv >= BodyContents.MAX_LEWDNESS_LEVEL
+                            ? ("§d淫乱度: Lv." + curLewdLv + " §5(MAX)")
+                            : ("§d淫乱度: Lv." + curLewdLv + " §7(" + contents.lewdnessPointsInCurrentLevel() + "/10)");
+                    graphics.drawString(this.font, lewdText, bodySlotX + 26, bodySlotY + 19, 0xFFFFFF);
 
                     if (BodyLogicHandler.isInTrainingPod(mc.player)) {
                         detachBtn.setMessage(Component.literal("§d♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡"));
                         detachBtn.active = false;
-
-                    } else if (contents.lewdnessLevel() >= 21 && mc.player.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) {
+                    } else if (curLewdLv >= 24 && mc.player.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) {
                         detachBtn.setMessage(Component.literal("§c高潮时无法离开这具身体"));
                         detachBtn.active = false;
                     } else if (mc.player.hasEffect(YsmBodyMod.SOUL_BINDING_EFFECT)) {
@@ -118,11 +208,29 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
                     }
                 }
             } else {
-                graphics.drawString(this.font, "§7当前状态: §a史莱姆灵魂形态", bodySlotX + 28, bodySlotY + 2, 0xAAAAAA);
-                graphics.drawString(this.font, "§7右键地上的身体或盔甲架进入", bodySlotX + 28, bodySlotY + 13, 0x888888);
+                graphics.drawString(this.font, "§7当前状态: §a史莱姆灵魂形态", bodySlotX + 26, bodySlotY + 2, 0xAAAAAA);
+                graphics.drawString(this.font, "§7右键地上的身体或盔甲架进入", bodySlotX + 26, bodySlotY + 13, 0x888888);
                 detachBtn.setMessage(Component.literal("当前未穿戴身体"));
                 detachBtn.active = false;
             }
+        }
+
+        if (showEffectsPanel) {
+            int pX = this.imageWidth + 4;
+            int pW = 180;
+            graphics.drawCenteredString(this.font, "§d§l身体淫乱效果 §7(Lv." + curLewdLv + "/34)", pX + pW / 2, 8, 0xFFFFFF);
+            int start = effectsPage * EFFECTS_PER_PAGE;
+            int end = Math.min(LEWD_EFFECT_DESCS.length, start + EFFECTS_PER_PAGE);
+            int y = 24;
+            for (int i = start; i < end; i++) {
+                int reqLv = i + 1;
+                boolean unlocked = curLewdLv >= reqLv;
+                String line = (unlocked ? "§d✔ " : "§8✖ ") + LEWD_EFFECT_DESCS[i];
+                graphics.drawString(this.font, line, pX + 6, y, unlocked ? 0xFF99DD : 0x666666);
+                y += 14;
+            }
+            int totalPages = (LEWD_EFFECT_DESCS.length + EFFECTS_PER_PAGE - 1) / EFFECTS_PER_PAGE;
+            graphics.drawCenteredString(this.font, "§7" + (effectsPage + 1) + "/" + totalPages, pX + pW / 2, this.imageHeight - 18, 0xAAAAAA);
         }
     }
 
@@ -133,12 +241,8 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null && !mc.player.getData(YsmBodyMod.PLAYER_BODY).hasBody()) {
-            // Lock special accessory slot and main inventory slots while in slime form
-            Slot spSlot = this.menu.slots.get(0);
-            graphics.fill(this.leftPos + spSlot.x, this.topPos + spSlot.y, this.leftPos + spSlot.x + 16, this.topPos + spSlot.y + 16, 0xCC3A1010);
-            graphics.drawCenteredString(this.font, "§c×", this.leftPos + spSlot.x + 8, this.topPos + spSlot.y + 4, 0xFF5555);
-
-            for (int i = 1; i <= 27; i++) {
+            // Lock 3 special slots and main inventory slots (3..29) while in slime form
+            for (int i = 0; i <= 29; i++) {
                 Slot s = this.menu.slots.get(i);
                 graphics.fill(this.leftPos + s.x, this.topPos + s.y, this.leftPos + s.x + 16, this.topPos + s.y + 16, 0xCC3A1010);
                 graphics.drawCenteredString(this.font, "§c×", this.leftPos + s.x + 8, this.topPos + s.y + 4, 0xFF5555);

@@ -24,6 +24,8 @@ public record BodyContents(
         boolean hollowBody,
         List<ItemStack> storedSlots,
         ItemStack specialSlot,
+        ItemStack charmSlot,
+        ItemStack chastitySlot,
         long postTrainWeakUntil,
         long postTrainAfterglowUntil,
         long climaxUntil,
@@ -34,7 +36,7 @@ public record BodyContents(
         int lewdnessTickProgress
 ) {
     public static final int STORED_SIZE = 32;
-    public static final int MAX_LEWDNESS_LEVEL = 30;
+    public static final int MAX_LEWDNESS_LEVEL = 34;
     public static final int POINTS_PER_LEWDNESS_LEVEL = 10;
     public static final int MAX_LEWDNESS_POINTS = MAX_LEWDNESS_LEVEL * POINTS_PER_LEWDNESS_LEVEL;
 
@@ -50,7 +52,9 @@ public record BodyContents(
             boolean lewdSpeechActive,
             boolean hollowBody,
             List<ItemStack> storedSlots,
-            ItemStack specialSlot
+            ItemStack specialSlot,
+            ItemStack charmSlot,
+            ItemStack chastitySlot
     ) {}
 
     private record StatePart(
@@ -76,7 +80,9 @@ public record BodyContents(
             Codec.BOOL.optionalFieldOf("lewd_speech_active", false).forGetter(CorePart::lewdSpeechActive),
             Codec.BOOL.optionalFieldOf("hollow_body", false).forGetter(CorePart::hollowBody),
             ItemStack.OPTIONAL_CODEC.listOf().optionalFieldOf("stored_slots", List.of()).forGetter(CorePart::storedSlots),
-            ItemStack.OPTIONAL_CODEC.optionalFieldOf("special_slot", ItemStack.EMPTY).forGetter(CorePart::specialSlot)
+            ItemStack.OPTIONAL_CODEC.optionalFieldOf("special_slot", ItemStack.EMPTY).forGetter(CorePart::specialSlot),
+            ItemStack.OPTIONAL_CODEC.optionalFieldOf("charm_slot", ItemStack.EMPTY).forGetter(CorePart::charmSlot),
+            ItemStack.OPTIONAL_CODEC.optionalFieldOf("chastity_slot", ItemStack.EMPTY).forGetter(CorePart::chastitySlot)
     ).apply(instance, CorePart::new));
 
     private static final com.mojang.serialization.MapCodec<StatePart> STATE_MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
@@ -94,7 +100,7 @@ public record BodyContents(
             CORE_MAP_CODEC.forGetter(c -> new CorePart(
                     c.bodyUuid(), c.modelId(), c.textureId(), c.modelDisplayName(), c.buyerName(), c.customName(),
                     c.bindingCursed(), c.blackHoleMode(), c.lewdSpeechActive(), c.hollowBody(),
-                    c.storedSlots(), c.specialSlot()
+                    c.storedSlots(), c.specialSlot(), c.charmSlot(), c.chastitySlot()
             )),
             STATE_MAP_CODEC.forGetter(c -> new StatePart(
                     c.postTrainWeakUntil(), c.postTrainAfterglowUntil(),
@@ -104,7 +110,7 @@ public record BodyContents(
     ).apply(instance, (core, state) -> new BodyContents(
             core.bodyUuid(), core.modelId(), core.textureId(), core.modelDisplayName(), core.buyerName(), core.customName(),
             core.bindingCursed(), core.blackHoleMode(), core.lewdSpeechActive(), core.hollowBody(),
-            core.storedSlots(), core.specialSlot(),
+            core.storedSlots(), core.specialSlot(), core.charmSlot(), core.chastitySlot(),
             state.postTrainWeakUntil(), state.postTrainAfterglowUntil(),
             state.climaxUntil(), state.climaxAmp(), state.slowUntil(), state.slowAmp(),
             Math.max(0, Math.min(MAX_LEWDNESS_POINTS, state.lewdnessPoints())),
@@ -128,6 +134,8 @@ public record BodyContents(
                 buf.writeBoolean(data.hollowBody());
                 STACK_LIST_CODEC.encode(buf, data.storedSlots());
                 ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, data.specialSlot());
+                ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, data.charmSlot());
+                ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, data.chastitySlot());
                 buf.writeVarLong(data.postTrainWeakUntil());
                 buf.writeVarLong(data.postTrainAfterglowUntil());
                 buf.writeVarLong(data.climaxUntil());
@@ -150,6 +158,8 @@ public record BodyContents(
                     buf.readBoolean(),
                     STACK_LIST_CODEC.decode(buf),
                     ItemStack.OPTIONAL_STREAM_CODEC.decode(buf),
+                    ItemStack.OPTIONAL_STREAM_CODEC.decode(buf),
+                    ItemStack.OPTIONAL_STREAM_CODEC.decode(buf),
                     buf.readVarLong(),
                     buf.readVarLong(),
                     buf.readVarLong(),
@@ -167,7 +177,7 @@ public record BodyContents(
             empty.add(ItemStack.EMPTY);
         }
         String tex = (textureId == null || textureId.isBlank()) ? "-" : textureId;
-        return new BodyContents(UUID.randomUUID().toString(), modelId, tex, modelDisplayName, buyerName, "", false, 0, false, false, empty, ItemStack.EMPTY, 0L, 0L, 0L, 0, 0L, 0, 0, 0);
+        return new BodyContents(UUID.randomUUID().toString(), modelId, tex, modelDisplayName, buyerName, "", false, 0, false, false, empty, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, 0L, 0L, 0L, 0, 0L, 0, 0, 0);
     }
 
     public boolean blackHoleActive() {
@@ -197,16 +207,16 @@ public record BodyContents(
     }
 
     public BodyContents withCustomName(String newCustomName) {
-        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, newCustomName == null ? "" : newCustomName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, newCustomName == null ? "" : newCustomName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, charmSlot, chastitySlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
     }
 
     public BodyContents withBindingCursed(boolean cursed) {
-        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, cursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, cursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, charmSlot, chastitySlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
     }
 
     public BodyContents withBlackHoleMode(int mode) {
         int normalized = mode <= 0 ? 0 : com.example.ysmbody.item.BlackHoleTotemItem.normalizeMode(mode);
-        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, normalized, lewdSpeechActive, hollowBody, storedSlots, specialSlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, normalized, lewdSpeechActive, hollowBody, storedSlots, specialSlot, charmSlot, chastitySlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
     }
 
     public BodyContents withBlackHoleActive(boolean active) {
@@ -214,33 +224,43 @@ public record BodyContents(
     }
 
     public BodyContents withLewdSpeechActive(boolean active) {
-        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, active, hollowBody, storedSlots, specialSlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, active, hollowBody, storedSlots, specialSlot, charmSlot, chastitySlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
     }
 
     public BodyContents withHollowBody(boolean hollow) {
-        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollow, storedSlots, specialSlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollow, storedSlots, specialSlot, charmSlot, chastitySlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
     }
 
     public BodyContents withStoredSlots(List<ItemStack> newSlots) {
-        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, newSlots, specialSlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, newSlots, specialSlot, charmSlot, chastitySlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
     }
 
     public BodyContents withSpecialSlot(ItemStack newSpecial) {
         ItemStack safe = (newSpecial == null || newSpecial.isEmpty()) ? ItemStack.EMPTY : newSpecial.copy();
-        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, safe, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, safe, charmSlot, chastitySlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
+    }
+
+    public BodyContents withCharmSlot(ItemStack newCharm) {
+        ItemStack safe = (newCharm == null || newCharm.isEmpty()) ? ItemStack.EMPTY : newCharm.copy();
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, safe, chastitySlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
+    }
+
+    public BodyContents withChastitySlot(ItemStack newChastity) {
+        ItemStack safe = (newChastity == null || newChastity.isEmpty()) ? ItemStack.EMPTY : newChastity.copy();
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, charmSlot, safe, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
     }
 
     public BodyContents withPostTrainTimers(long weakUntil, long afterglowUntil) {
-        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, Math.max(0L, weakUntil), Math.max(0L, afterglowUntil), climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, charmSlot, chastitySlot, Math.max(0L, weakUntil), Math.max(0L, afterglowUntil), climaxUntil, climaxAmp, slowUntil, slowAmp, lewdnessPoints, lewdnessTickProgress);
     }
 
     public BodyContents withBodyEffects(long newClimaxUntil, int newClimaxAmp, long newSlowUntil, int newSlowAmp) {
-        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, postTrainWeakUntil, postTrainAfterglowUntil, Math.max(0L, newClimaxUntil), Math.max(0, newClimaxAmp), Math.max(0L, newSlowUntil), Math.max(0, newSlowAmp), lewdnessPoints, lewdnessTickProgress);
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, charmSlot, chastitySlot, postTrainWeakUntil, postTrainAfterglowUntil, Math.max(0L, newClimaxUntil), Math.max(0, newClimaxAmp), Math.max(0L, newSlowUntil), Math.max(0, newSlowAmp), lewdnessPoints, lewdnessTickProgress);
     }
 
     public BodyContents withLewdness(int newPoints, int newTickProgress) {
         int clampedPts = Math.max(0, Math.min(MAX_LEWDNESS_POINTS, newPoints));
         int clampedTicks = clampedPts >= MAX_LEWDNESS_POINTS ? 0 : Math.max(0, newTickProgress);
-        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, clampedPts, clampedTicks);
+        return new BodyContents(ensureUuid(), modelId, textureId, modelDisplayName, buyerName, customName, bindingCursed, blackHoleMode, lewdSpeechActive, hollowBody, storedSlots, specialSlot, charmSlot, chastitySlot, postTrainWeakUntil, postTrainAfterglowUntil, climaxUntil, climaxAmp, slowUntil, slowAmp, clampedPts, clampedTicks);
     }
 }
