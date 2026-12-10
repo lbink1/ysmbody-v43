@@ -23,6 +23,8 @@ public class PlayerBodyAttachment implements INBTSerializable<CompoundTag> {
     private int lewdArousal = 0;
     private int holyWaterUnlockTicks = 0;
     private int pendingLewdnessTicks = 0;
+    private int storedClimaxTicks = 0;
+    private int chastityReleaseTicks = 0;
 
     public ItemStack getEquippedBody() {
         return equippedBody;
@@ -153,6 +155,22 @@ public class PlayerBodyAttachment implements INBTSerializable<CompoundTag> {
         this.pendingLewdnessTicks = Math.max(0, ticks);
     }
 
+    public int getStoredClimaxTicks() {
+        return storedClimaxTicks;
+    }
+
+    public void setStoredClimaxTicks(int ticks) {
+        this.storedClimaxTicks = Math.max(0, ticks);
+    }
+
+    public int getChastityReleaseTicks() {
+        return chastityReleaseTicks;
+    }
+
+    public void setChastityReleaseTicks(int ticks) {
+        this.chastityReleaseTicks = Math.max(0, ticks);
+    }
+
     @Override
     public CompoundTag serializeNBT(HolderLookup.Provider provider) {
         CompoundTag tag = new CompoundTag();
@@ -172,6 +190,8 @@ public class PlayerBodyAttachment implements INBTSerializable<CompoundTag> {
         tag.putInt("PostTrainWeakTicks", postTrainWeakTicks);
         tag.putInt("PostTrainAfterglowTicks", postTrainAfterglowTicks);
         tag.putInt("PendingLewdnessTicks", pendingLewdnessTicks);
+        tag.putInt("StoredClimaxTicks", storedClimaxTicks);
+        tag.putInt("ChastityReleaseTicks", chastityReleaseTicks);
         return tag;
     }
 
@@ -199,5 +219,7 @@ public class PlayerBodyAttachment implements INBTSerializable<CompoundTag> {
         this.postTrainWeakTicks = tag.getInt("PostTrainWeakTicks");
         this.postTrainAfterglowTicks = tag.getInt("PostTrainAfterglowTicks");
         this.pendingLewdnessTicks = Math.max(0, tag.getInt("PendingLewdnessTicks"));
+        this.storedClimaxTicks = Math.max(0, tag.getInt("StoredClimaxTicks"));
+        this.chastityReleaseTicks = Math.max(0, tag.getInt("ChastityReleaseTicks"));
     }
 }

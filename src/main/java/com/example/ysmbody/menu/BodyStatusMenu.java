@@ -142,8 +142,17 @@ public class BodyStatusMenu extends AbstractContainerMenu {
 
     public static boolean isChastityAccessory(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
+        if (stack.is(YsmBodyMod.CHASTITY_LOCK.get())) return true;
         String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
         return id.contains("chastity");
+    }
+
+    public static boolean hasChastityLockEquipped(Player p) {
+        if (p == null) return false;
+        var att = p.getData(YsmBodyMod.PLAYER_BODY);
+        if (!att.hasBody()) return false;
+        var c = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+        return c != null && !c.chastitySlot().isEmpty() && c.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get());
     }
 
     public static boolean isSpecialAccessory(ItemStack stack) {
@@ -152,6 +161,12 @@ public class BodyStatusMenu extends AbstractContainerMenu {
 
     public static boolean isSpecialSlotLocked(Player p, ItemStack stack) {
         if (stack.isEmpty()) return false;
+        if (stack.is(YsmBodyMod.CHASTITY_LOCK.get())) {
+            return true; // 只有贞操锁钥匙才能解除贞操锁
+        }
+        if (hasChastityLockEquipped(p)) {
+            return true; // 装备着贞操锁时，另一个特殊栏位的物品无法拆卸
+        }
         if (p != null && (BodyLogicHandler.isWearingHollowBody(p)
                 || HollowBodyEntity.isBrainwashLeggings(p.getItemBySlot(EquipmentSlot.LEGS)))) {
             return true;

@@ -5,6 +5,7 @@ import com.example.ysmbody.block.BodyPodBlockEntity;
 import com.example.ysmbody.block.LoveJuiceCollectorBlock;
 import com.example.ysmbody.block.LoveJuiceCollectorBlockEntity;
 import com.example.ysmbody.data.BodyContents;
+import com.example.ysmbody.data.ChastityLockData;
 import com.example.ysmbody.data.BrainwashRemoteData;
 import com.example.ysmbody.data.PlayerBodyAttachment;
 import com.example.ysmbody.data.RemoteEggData;
@@ -21,6 +22,8 @@ import net.minecraft.world.entity.monster.Monster;
 import com.example.ysmbody.entity.PodSeatEntity;
 import net.minecraft.world.entity.EquipmentSlot;
 import com.example.ysmbody.item.AphrodisiacCharmItem;
+import com.example.ysmbody.item.ChastityKeyItem;
+import com.example.ysmbody.item.ChastityLockItem;
 import com.example.ysmbody.item.ClarityCharmItem;
 import com.example.ysmbody.item.SaintessPotionItem;
 import com.example.ysmbody.item.BodyShellItem;
@@ -201,6 +204,16 @@ public class YsmBodyMod {
                     .persistent(com.mojang.serialization.Codec.BOOL)
                     .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.BOOL));
 
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<ChastityLockData>> CHASTITY_LOCK_DATA =
+            DATA_COMPONENTS.registerComponentType("chastity_lock_data", builder -> builder
+                    .persistent(ChastityLockData.CODEC)
+                    .networkSynchronized(ChastityLockData.STREAM_CODEC));
+
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<String>> CHASTITY_KEY_ID =
+            DATA_COMPONENTS.registerComponentType("chastity_key_id", builder -> builder
+                    .persistent(com.mojang.serialization.Codec.STRING)
+                    .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.STRING_UTF8));
+
     public static final DeferredItem<BodyShellItem> BODY_SHELL =
             ITEMS.register("body_shell", () -> new BodyShellItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
 
@@ -258,6 +271,12 @@ public class YsmBodyMod {
 
     public static final DeferredItem<SaintessPotionItem> SAINTESS_POTION =
             ITEMS.register("saintess_potion", () -> new SaintessPotionItem(new Item.Properties().stacksTo(16)));
+
+    public static final DeferredItem<ChastityLockItem> CHASTITY_LOCK =
+            ITEMS.register("chastity_lock", () -> new ChastityLockItem(new Item.Properties().stacksTo(1)));
+
+    public static final DeferredItem<ChastityKeyItem> CHASTITY_KEY =
+            ITEMS.register("chastity_key", () -> new ChastityKeyItem(new Item.Properties().stacksTo(1)));
 
     public static final DeferredBlock<Block> BODY_CABINET = BLOCKS.register("body_cabinet",
             () -> new BodyPodBlock(BlockBehaviour.Properties.of().strength(3.0f).noOcclusion()
@@ -478,6 +497,8 @@ public class YsmBodyMod {
             event.accept(CLIMAX_CLARITY_CHARM);
             event.accept(LEWDNESS_CLARITY_CHARM);
             event.accept(DISPEL_CHARM);
+            event.accept(CHASTITY_LOCK);
+            event.accept(CHASTITY_KEY);
             event.accept(HOLY_WATER);
             event.accept(SAINTESS_POTION);
             event.accept(BODY_LOCATOR);
