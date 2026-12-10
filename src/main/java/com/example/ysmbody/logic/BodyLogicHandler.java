@@ -6,6 +6,7 @@ import com.example.ysmbody.data.PlayerBodyAttachment;
 import com.example.ysmbody.data.TotemBindingData;
 import com.example.ysmbody.data.RemoteEggData;
 import com.example.ysmbody.data.ShopSavedData;
+import com.example.ysmbody.data.WildBodySavedData;
 import com.example.ysmbody.entity.BodyEntity;
 import com.example.ysmbody.block.BodyPodBlock;
 import com.example.ysmbody.block.BodyPodBlockEntity;
@@ -1322,6 +1323,7 @@ public class BodyLogicHandler {
             spawnedBodyEntity.setBodyStack(packedBody);
             spawnedBodyEntity.setOwnerUUID(player.getUUID());
             level.addFreshEntity(spawnedBodyEntity);
+            WildBodySavedData.get(level).trackBodyEntity(level, spawnedBodyEntity);
         }
 
         // Now safely clear player effects & visuals after the body entity/pod storage is guaranteed persisted
@@ -1940,7 +1942,7 @@ public class BodyLogicHandler {
         if (isClimaxing) {
             double crotchY = player.getY() + (player.isShiftKeyDown() ? 0.56 : 0.72);
             int dropCount = isClimaxLevel2 ? 4 : 2;
-            int dripSoundInterval = isClimaxLevel2 ? 4 : 7;
+            int dripSoundInterval = isClimaxLevel2 ? 2 : 3;
             float dripSoundVol = isClimaxLevel2 ? 1.0F : 0.75F;
 
             if (player.tickCount % 2 == 0) {
@@ -1957,7 +1959,17 @@ public class BodyLogicHandler {
                         SoundEvents.POINTED_DRIPSTONE_DRIP_WATER,
                         SoundSource.PLAYERS,
                         dripSoundVol,
-                        0.95F + srvLevel.random.nextFloat() * 0.25F
+                        (isClimaxLevel2 ? 1.00F : 0.95F) + srvLevel.random.nextFloat() * 0.28F
+                );
+            }
+            if (isClimaxLevel2 && player.tickCount % 3 == 1) {
+                srvLevel.playSound(
+                        null,
+                        player.getX(), crotchY, player.getZ(),
+                        SoundEvents.POINTED_DRIPSTONE_DRIP_WATER,
+                        SoundSource.PLAYERS,
+                        0.85F,
+                        1.08F + srvLevel.random.nextFloat() * 0.30F
                 );
             }
             if (isClimaxLevel2 && player.tickCount % 3 == 0) {
@@ -3626,6 +3638,51 @@ public class BodyLogicHandler {
     }
 
     @SubscribeEvent
+    public static void onWildBodyJoinLevel(EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel srvLevel)) return;
+        Entity ent = event.getEntity();
+        if (ent instanceof BodyEntity bodyEnt) {
+            WildBodySavedData wild = WildBodySavedData.get(srvLevel);
+            if (wild.isConsumed(bodyEnt.getUUID())) {
+                wild.clearConsumed(bodyEnt.getUUID());
+                bodyEnt.discard();
+                event.setCanceled(true);
+                return;
+            }
+            if (!bodyEnt.getBodyStack().isEmpty()) {
+                wild.trackBodyEntity(srvLevel, bodyEnt);
+            }
+        } else if (ent instanceof ItemEntity itemEnt && itemEnt.getItem().is(YsmBodyMod.BODY_SHELL.get())) {
+            WildBodySavedData wild = WildBodySavedData.get(srvLevel);
+            if (wild.isConsumed(itemEnt.getUUID())) {
+                wild.clearConsumed(itemEnt.getUUID());
+                itemEnt.discard();
+                event.setCanceled(true);
+                return;
+            }
+            wild.trackBodyItem(srvLevel, itemEnt);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onWildBodyLeaveLevel(EntityLeaveLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel srvLevel)) return;
+        Entity ent = event.getEntity();
+        if (!(ent instanceof BodyEntity) && !(ent instanceof ItemEntity)) return;
+        Entity.RemovalReason reason = ent.getRemovalReason();
+        WildBodySavedData wild = WildBodySavedData.get(srvLevel);
+        if (reason != null && reason.shouldDestroy()) {
+            wild.removeEntity(ent.getUUID());
+        } else if (reason == Entity.RemovalReason.UNLOADED_TO_CHUNK) {
+            if (ent instanceof BodyEntity bodyEnt && !bodyEnt.getBodyStack().isEmpty()) {
+                wild.trackBodyEntity(srvLevel, bodyEnt);
+            } else if (ent instanceof ItemEntity itemEnt && itemEnt.getItem().is(YsmBodyMod.BODY_SHELL.get())) {
+                wild.trackBodyItem(srvLevel, itemEnt);
+            }
+        }
+    }
+
+    @SubscribeEvent
     public static void onArmorStandRemoved(EntityLeaveLevelEvent event) {
         if (!(event.getEntity() instanceof ArmorStand stand)) return;
         if (stand.level().isClientSide || !(stand.level() instanceof ServerLevel serverLevel)) return;
@@ -3663,7 +3720,7 @@ public class BodyLogicHandler {
         boolean hasAttacker = !attackerName.isBlank();
 
         boolean isClimaxing = player.hasEffect(YsmBodyMod.CLIMAX_EFFECT) || killedByClimaxArcher;
-        boolean inPod = isInTrainingPod(player);
+        boolean inPod = isInTrainingPod(player) || isInBrainwashPodSeat(player);
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         boolean inPostTrainWeak = att.getPostTrainWeakTicks() > 0 || att.getPostTrainAfterglowTicks() > 0;
 
@@ -3708,9 +3765,11 @@ public class BodyLogicHandler {
             specialPool.add(p + "戴着催情符在空体怪身体里浪过头，最后爽到连站都站不稳就去了");
         }
         if (inPod) {
-            specialPool.add(p + "的空体怪身体在洗脑舱里被调教到彻底过载，在持续高潮中失去了自我");
-            specialPool.add(p + "被死死锁在洗脑舱里灌注快感，连求饶都变成娇喘，最终力竭而亡");
-            specialPool.add(p + "在洗脑舱里被调教得神志不清，连空体怪的身体都快撑不住了");
+            java.util.List<String> podPool = new java.util.ArrayList<>();
+            podPool.add(p + "的空体怪身体在洗脑舱里被调教到彻底过载，在持续高潮中失去了自我");
+            podPool.add(p + "被死死锁在洗脑舱里灌注快感，连求饶都变成娇喘，最终力竭而亡");
+            podPool.add(p + "在洗脑舱里被调教得神志不清，连空体怪的身体都快撑不住了");
+            return podPool.get(rand.nextInt(podPool.size()));
         } else if (inPostTrainWeak) {
             specialPool.add(p + "刚从调教里缓过劲就又在空体怪身体里折腾，双腿发软地倒在了地上");
         }
@@ -3828,9 +3887,9 @@ public class BodyLogicHandler {
         if ((inHollowBody || isClimaxDeath)
                 && player.server.getGameRules().getBoolean(GameRules.RULE_SHOWDEATHMESSAGES)) {
             String realPlayerName = player.getGameProfile().getName();
-            Component customDeathMsg = isClimaxDeath
-                    ? Component.literal(realPlayerName + "在极致的潮吹中被爽死了")
-                    : Component.literal(pickHollowBodyDeathMessage(player, event.getSource(), killedByClimaxArcher));
+            Component customDeathMsg = inHollowBody
+                    ? Component.literal(pickHollowBodyDeathMessage(player, event.getSource(), killedByClimaxArcher))
+                    : Component.literal(realPlayerName + "在极致的潮吹中被爽死了");
             player.server.getGameRules().getRule(GameRules.RULE_SHOWDEATHMESSAGES).set(false, player.server);
             pendingRestoreDeathMessages = true;
             player.server.getPlayerList().broadcastSystemMessage(customDeathMsg, false);
@@ -3921,6 +3980,7 @@ public class BodyLogicHandler {
                     entity.setBodyStack(rawBody);
                     entity.setOwnerUUID(player.getUUID());
                     targetLevel.addFreshEntity(entity);
+                    WildBodySavedData.get(targetLevel).trackBodyEntity(targetLevel, entity);
                 }
                 player.sendSystemMessage(Component.literal(
                         "§6你掉入了虚空！身体已安全折跃至 [" + targetLevel.dimension().location().getPath() + "] (" + safe.getX() + ", " + safe.getY() + ", " + safe.getZ() + ")"
@@ -3953,6 +4013,12 @@ public class BodyLogicHandler {
         PlayerBodyAttachment oldAtt = oldPlayer.getData(YsmBodyMod.PLAYER_BODY);
         PlayerBodyAttachment newAtt = newPlayer.getData(YsmBodyMod.PLAYER_BODY);
         newAtt.updateSafePos(oldAtt.getLastSafePos(), oldAtt.getLastSafeDim());
+        if (oldPlayer.getPersistentData().contains("YsmLastBodyDim")) {
+            newPlayer.getPersistentData().putString("YsmLastBodyDim", oldPlayer.getPersistentData().getString("YsmLastBodyDim"));
+        }
+        if (oldPlayer.getPersistentData().contains("YsmLastBodyPos")) {
+            newPlayer.getPersistentData().putLong("YsmLastBodyPos", oldPlayer.getPersistentData().getLong("YsmLastBodyPos"));
+        }
 
         if (event.isWasDeath() && oldAtt.hasBody() && (hasBindingCurse(oldPlayer) || hasPostTrainBinding(oldPlayer))) {
             newAtt.setEquippedBody(oldAtt.getEquippedBody().copy());
