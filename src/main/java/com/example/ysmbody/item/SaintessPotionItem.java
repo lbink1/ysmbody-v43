@@ -73,6 +73,7 @@ public class SaintessPotionItem extends Item {
                     updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withLewdness(0, 0));
                     att.setEquippedBody(updatedBody);
                     att.setPendingLewdnessTicks(0);
+                    att.setLiveLewdnessPoints(0);
                     att.setLewdArousal(0);
                     BodyLogicHandler.syncPlayerState(serverPlayer);
                     BodyLogicHandler.syncPostTrainState(serverPlayer);

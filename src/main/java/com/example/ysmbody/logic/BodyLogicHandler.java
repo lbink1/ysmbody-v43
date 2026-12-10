@@ -343,8 +343,58 @@ public class BodyLogicHandler {
         if (player == null) return 0;
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         if (!att.hasBody()) return 0;
+        if (att.getLiveLewdnessPoints() >= 0) {
+            return Math.min(BodyContents.MAX_LEWDNESS_LEVEL, att.getLiveLewdnessPoints() / BodyContents.POINTS_PER_LEWDNESS_LEVEL);
+        }
         BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
         return contents == null ? 0 : contents.lewdnessLevel();
+    }
+
+    public static void flushDynamicBodyState(ServerPlayer player, boolean sendFullSync) {
+        if (player == null) return;
+        PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
+        if (!att.hasBody()) return;
+        ItemStack eqBody = att.getEquippedBody();
+        BodyContents bc = eqBody.get(YsmBodyMod.BODY_CONTENTS.get());
+        if (bc == null) return;
+
+        boolean changed = false;
+        BodyContents cur = bc;
+
+        int livePts = att.getLiveLewdnessPoints() >= 0 ? att.getLiveLewdnessPoints() : bc.lewdnessPoints();
+        int pendingTicks = att.getPendingLewdnessTicks();
+        if (livePts != bc.lewdnessPoints() || pendingTicks != bc.lewdnessTickProgress()) {
+            cur = cur.withLewdness(livePts, pendingTicks);
+            changed = true;
+        }
+
+        if (!cur.chastitySlot().isEmpty() && cur.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get())) {
+            var lockData = ChastityLockItem.getData(cur.chastitySlot());
+            if (lockData.storedClimaxTicks() != att.getStoredClimaxTicks()) {
+                ItemStack lockCopy = cur.chastitySlot().copy();
+                ChastityLockItem.setData(lockCopy, lockData.withStoredTicks(att.getStoredClimaxTicks()));
+                cur = cur.withChastitySlot(lockCopy);
+                changed = true;
+            }
+        }
+
+        if (att.getLiveDildoChance() >= 0 && !cur.specialSlot().isEmpty() && cur.specialSlot().getItem() instanceof DildoItem) {
+            if (DildoItem.getCurrentChance(cur.specialSlot()) != att.getLiveDildoChance()) {
+                ItemStack dildoCopy = cur.specialSlot().copy();
+                DildoItem.setCurrentChance(dildoCopy, att.getLiveDildoChance());
+                cur = cur.withSpecialSlot(dildoCopy);
+                changed = true;
+            }
+        }
+
+        if (changed) {
+            ItemStack updatedBody = eqBody.copy();
+            updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), cur);
+            att.setEquippedBody(updatedBody);
+            if (sendFullSync) {
+                syncPlayerState(player);
+            }
+        }
     }
 
     public static boolean hasAnyEggEquipped(Player player) {
@@ -362,16 +412,16 @@ public class BodyLogicHandler {
         if (!att.hasBody()) return;
         ItemStack eqBody = att.getEquippedBody();
         BodyContents bc = eqBody.get(YsmBodyMod.BODY_CONTENTS.get());
-        if (bc == null || bc.lewdnessPoints() >= BodyContents.MAX_LEWDNESS_POINTS) return;
-        int oldLv = bc.lewdnessLevel();
-        int newPts = Math.min(BodyContents.MAX_LEWDNESS_POINTS, bc.lewdnessPoints() + pts);
-        BodyContents updated = bc.withLewdness(newPts, bc.lewdnessTickProgress());
-        ItemStack updatedBody = eqBody.copy();
-        updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), updated);
-        att.setEquippedBody(updatedBody);
-        syncPlayerState(player);
-        int newLv = updated.lewdnessLevel();
+        if (bc == null) return;
+        int curPts = att.getLiveLewdnessPoints() >= 0 ? att.getLiveLewdnessPoints() : bc.lewdnessPoints();
+        if (curPts >= BodyContents.MAX_LEWDNESS_POINTS) return;
+        int oldLv = Math.min(BodyContents.MAX_LEWDNESS_LEVEL, curPts / BodyContents.POINTS_PER_LEWDNESS_LEVEL);
+        int newPts = Math.min(BodyContents.MAX_LEWDNESS_POINTS, curPts + pts);
+        att.setLiveLewdnessPoints(newPts);
+        syncPostTrainState(player);
+        int newLv = Math.min(BodyContents.MAX_LEWDNESS_LEVEL, newPts / BodyContents.POINTS_PER_LEWDNESS_LEVEL);
         if (newLv > oldLv) {
+            flushDynamicBodyState(player, false);
             player.sendSystemMessage(Component.literal(
                     "§d[身体淫乱度] 当前身体淫乱度提升至 Lv." + newLv
                             + (newLv >= BodyContents.MAX_LEWDNESS_LEVEL ? " (已满级)" : "")
@@ -433,12 +483,7 @@ public class BodyLogicHandler {
             player.addEffect(new MobEffectInstance(YsmBodyMod.CLIMAX_EFFECT, 300, 1, false, true, true));
         } else {
             att.setStoredClimaxTicks(newStored);
-            ItemStack lockStack = contents.chastitySlot().copy();
-            ChastityLockItem.setData(lockStack, ChastityLockItem.getData(lockStack).withStoredTicks(newStored));
-            ItemStack updatedBody = eqBody.copy();
-            updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withChastitySlot(lockStack));
-            att.setEquippedBody(updatedBody);
-            syncPlayerState(player);
+            syncPostTrainState(player);
         }
     }
 
@@ -512,11 +557,18 @@ public class BodyLogicHandler {
 
     public static void syncPostTrainState(ServerPlayer player) {
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
+        int livePts = att.getLiveLewdnessPoints();
+        if (livePts < 0 && att.hasBody()) {
+            BodyContents bc = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+            if (bc != null) livePts = bc.lewdnessPoints();
+        }
         PacketDistributor.sendToPlayer(player, new SyncPostTrainStatePayload(
                 att.getPostTrainWeakTicks(),
                 att.getPostTrainAfterglowTicks(),
                 att.getLewdArousal(),
-                att.getHolyWaterUnlockTicks()
+                att.getHolyWaterUnlockTicks(),
+                livePts,
+                att.getStoredClimaxTicks()
         ));
     }
 
@@ -1035,6 +1087,11 @@ public class BodyLogicHandler {
         att.setCharmClimaxActive(false);
         att.setEggClimaxSustained(false);
         att.setPendingLewdnessTicks(contents.lewdnessTickProgress());
+        att.setLiveLewdnessPoints(contents.lewdnessPoints());
+        att.setLiveDildoChance((!contents.specialSlot().isEmpty() && contents.specialSlot().getItem() instanceof DildoItem)
+                ? DildoItem.getCurrentChance(contents.specialSlot()) : -1);
+        att.setStoredClimaxTicks((!contents.chastitySlot().isEmpty() && contents.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get()))
+                ? ChastityLockItem.getData(contents.chastitySlot()).storedClimaxTicks() : 0);
         BLACK_HOLE_CACHE.remove(player.getUUID());
         player.setShiftKeyDown(false);
         if (!player.isSleeping() && !player.isSwimming() && !player.isFallFlying()) {
@@ -1170,8 +1227,22 @@ public class BodyLogicHandler {
         int pendingLewdTicks = att.getPendingLewdnessTicks();
         int flushAddedPts = pendingLewdTicks / 200;
         int flushRemTicks = pendingLewdTicks % 200;
-        int flushedLewdPts = Math.min(BodyContents.MAX_LEWDNESS_POINTS, contents.lewdnessPoints() + flushAddedPts);
+        int baseLewdPts = att.getLiveLewdnessPoints() >= 0 ? att.getLiveLewdnessPoints() : contents.lewdnessPoints();
+        int flushedLewdPts = Math.min(BodyContents.MAX_LEWDNESS_POINTS, baseLewdPts + flushAddedPts);
         att.setPendingLewdnessTicks(0);
+        att.setLiveLewdnessPoints(-1);
+        if (!contents.chastitySlot().isEmpty() && contents.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get())) {
+            ItemStack lockCopy = contents.chastitySlot().copy();
+            ChastityLockItem.setData(lockCopy, ChastityLockItem.getData(lockCopy).withStoredTicks(att.getStoredClimaxTicks()));
+            contents = contents.withChastitySlot(lockCopy);
+        }
+        if (att.getLiveDildoChance() >= 0 && !contents.specialSlot().isEmpty() && contents.specialSlot().getItem() instanceof DildoItem) {
+            ItemStack dildoCopy = contents.specialSlot().copy();
+            DildoItem.setCurrentChance(dildoCopy, att.getLiveDildoChance());
+            contents = contents.withSpecialSlot(dildoCopy);
+        }
+        att.setLiveDildoChance(-1);
+        att.setStoredClimaxTicks(0);
 
         player.getPersistentData().putBoolean("YsmClimaxEligibleForLewdness", false);
         att.setPostTrainWeakTicks(0);
@@ -1266,8 +1337,9 @@ public class BodyLogicHandler {
         BodyEntity entity = spawnedBodyEntity;
 
         // Lv.26: 脱离身体时 35% 概率被吸回；Lv.28: 提升至 70% 概率被瞬间吸回
-        float reabsorbChance = contents.lewdnessLevel() >= 28 ? 0.70F
-                : (contents.lewdnessLevel() >= 26 ? 0.35F : 0.0F);
+        int flushedLewdLv = Math.min(BodyContents.MAX_LEWDNESS_LEVEL, flushedLewdPts / BodyContents.POINTS_PER_LEWDNESS_LEVEL);
+        float reabsorbChance = flushedLewdLv >= 28 ? 0.70F
+                : (flushedLewdLv >= 26 ? 0.35F : 0.0F);
         if (!ignoreCurse && !contents.blackHoleActive() && reabsorbChance > 0.0F
                 && player.getRandom().nextFloat() < reabsorbChance) {
             float yawRad = (float) Math.toRadians(player.getYRot());
@@ -1719,26 +1791,28 @@ public class BodyLogicHandler {
         if (isClimaxing) {
             // Sentinel -1 indicates climax is currently active so ending triggers the 10s cooldown
             att.setPostClimaxImmunityTicks(-1);
-            // 身体淫乱度累积：内存计数，仅在满 200 (+1积分) 时才拷贝写入 BodyContents，彻底避免每 tick 深拷贝 32 格背包
+            // 身体淫乱度累积：纯内存计数 + 轻量包同步，仅升级或打开界面/离体时才写回 ItemStack
             if (att.hasBody() && player.getPersistentData().getBoolean("YsmClimaxEligibleForLewdness") && !hasLewdnessClarityCharm(player)) {
-                ItemStack eqBody = att.getEquippedBody();
-                BodyContents bc = eqBody.get(YsmBodyMod.BODY_CONTENTS.get());
-                if (bc != null && bc.lewdnessPoints() < BodyContents.MAX_LEWDNESS_POINTS) {
+                int curPts = att.getLiveLewdnessPoints();
+                if (curPts < 0) {
+                    BodyContents bc = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+                    curPts = bc == null ? BodyContents.MAX_LEWDNESS_POINTS : bc.lewdnessPoints();
+                    att.setLiveLewdnessPoints(curPts);
+                }
+                if (curPts < BodyContents.MAX_LEWDNESS_POINTS) {
                     int delta = isClimaxLevel2 ? 2 : 1;
                     int newTickProg = att.getPendingLewdnessTicks() + delta;
                     if (newTickProg >= 200) {
                         int addedPoints = newTickProg / 200;
                         int remTicks = newTickProg % 200;
-                        int oldLevel = bc.lewdnessLevel();
-                        int newPoints = Math.min(BodyContents.MAX_LEWDNESS_POINTS, bc.lewdnessPoints() + addedPoints);
+                        int oldLevel = Math.min(BodyContents.MAX_LEWDNESS_LEVEL, curPts / BodyContents.POINTS_PER_LEWDNESS_LEVEL);
+                        int newPoints = Math.min(BodyContents.MAX_LEWDNESS_POINTS, curPts + addedPoints);
                         att.setPendingLewdnessTicks(newPoints >= BodyContents.MAX_LEWDNESS_POINTS ? 0 : remTicks);
-                        BodyContents updated = bc.withLewdness(newPoints, att.getPendingLewdnessTicks());
-                        ItemStack updatedBody = eqBody.copy();
-                        updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), updated);
-                        att.setEquippedBody(updatedBody);
-                        syncPlayerState(player);
-                        int newLevel = updated.lewdnessLevel();
+                        att.setLiveLewdnessPoints(newPoints);
+                        syncPostTrainState(player);
+                        int newLevel = Math.min(BodyContents.MAX_LEWDNESS_LEVEL, newPoints / BodyContents.POINTS_PER_LEWDNESS_LEVEL);
                         if (newLevel > oldLevel) {
+                            flushDynamicBodyState(player, false);
                             player.sendSystemMessage(Component.literal(
                                     "§d[身体淫乱度] 当前身体淫乱度提升至 Lv." + newLevel
                                             + (newLevel >= BodyContents.MAX_LEWDNESS_LEVEL ? " (已满级)" : "")
@@ -2011,8 +2085,8 @@ public class BodyLogicHandler {
             BodyContents dildoContents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
             if (dildoContents != null && !dildoContents.specialSlot().isEmpty()
                     && dildoContents.specialSlot().getItem() instanceof DildoItem) {
-                ItemStack dildoStack = dildoContents.specialSlot().copy();
-                int curChance = DildoItem.getCurrentChance(dildoStack);
+                ItemStack dildoStack = dildoContents.specialSlot();
+                int curChance = att.getLiveDildoChance() >= 0 ? att.getLiveDildoChance() : DildoItem.getCurrentChance(dildoStack);
                 double crotchY = player.getY() + 0.56;
                 srvLevel.sendParticles(ParticleTypes.FALLING_DRIPSTONE_WATER,
                         player.getX(), crotchY, player.getZ(), 1, 0.05, 0.01, 0.05, 0.0);
@@ -2020,22 +2094,14 @@ public class BodyLogicHandler {
                         SoundEvents.SLIME_SQUISH_SMALL, SoundSource.PLAYERS, 0.35F, 1.35F);
 
                 if (srvLevel.random.nextInt(100) < curChance) {
-                    DildoItem.setCurrentChance(dildoStack, 2);
-                    ItemStack updatedBody = att.getEquippedBody().copy();
-                    updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), dildoContents.withSpecialSlot(dildoStack));
-                    att.setEquippedBody(updatedBody);
-                    syncPlayerState(player);
+                    att.setLiveDildoChance(2);
                     String reason = dildoStack.is(YsmBodyMod.VIBRATING_DILDO.get()) ? "体内的震动假阴茎" : "体内的假阴茎";
                     int dildoDur = 300 + getToyClimaxBonusTicks(getBodyLewdnessLevel(player));
                     applyClimaxWithReason(player, dildoDur, 0, false, true, true, reason);
                 } else {
                     int step = (curChance < 20) ? 2 : 5;
                     int nextChance = Math.min(100, curChance + step);
-                    DildoItem.setCurrentChance(dildoStack, nextChance);
-                    ItemStack updatedBody = att.getEquippedBody().copy();
-                    updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), dildoContents.withSpecialSlot(dildoStack));
-                    att.setEquippedBody(updatedBody);
-                    syncPlayerState(player);
+                    att.setLiveDildoChance(nextChance);
                 }
             }
         }
@@ -2218,41 +2284,9 @@ public class BodyLogicHandler {
             att.updateSafePos(player.blockPosition(), player.serverLevel().dimension().location().toString());
         }
 
-        if (player.tickCount % 40 == 0) {
-            // 定期向所有追踪者广播最新穿戴身体状态，保证多人联机客户端看到的身体 100% 一致
-            syncPlayerState(player);
-        }
-
         if (att.hasBody()) {
             BodyContents worn = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
-            if (worn != null && player.tickCount % 10 == 0) {
-                long nowTick = srvLevel.getGameTime();
-                long syncedClimaxUntil = 0L;
-                int syncedClimaxAmp = 0;
-                if (climaxInst != null && climaxInst.getDuration() > 1) {
-                    boolean purelySustained = (att.isCharmClimaxActive() || att.isEggClimaxSustained()) && worn.climaxUntil() <= nowTick;
-                    if (!purelySustained) {
-                        syncedClimaxUntil = nowTick + climaxInst.getDuration();
-                        syncedClimaxAmp = climaxInst.getAmplifier();
-                    }
-                }
-                long syncedSlowUntil = 0L;
-                int syncedSlowAmp = 0;
-                MobEffectInstance activeSlow = player.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
-                if (activeSlow != null && activeSlow.getDuration() > 45) {
-                    syncedSlowUntil = nowTick + activeSlow.getDuration();
-                    syncedSlowAmp = activeSlow.getAmplifier();
-                }
-                if (Math.abs(worn.climaxUntil() - syncedClimaxUntil) > 15
-                        || worn.climaxAmp() != syncedClimaxAmp
-                        || Math.abs(worn.slowUntil() - syncedSlowUntil) > 15
-                        || worn.slowAmp() != syncedSlowAmp) {
-                    ItemStack updatedBody = att.getEquippedBody().copy();
-                    updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(),
-                            worn.withBodyEffects(syncedClimaxUntil, syncedClimaxAmp, syncedSlowUntil, syncedSlowAmp));
-                    att.setEquippedBody(updatedBody);
-                }
-
+            if (worn != null && player.tickCount % 20 == 0) {
                 String srvModel = YsmBridge.getServerPlayerYsmModelId(player);
                 // 仅在模型 ID 确实不一致时才重新同步，避免打断动作同时快速纠正商店预览切模
                 if (!srvModel.isEmpty() && !srvModel.equals(worn.modelId())) {
@@ -2836,20 +2870,7 @@ public class BodyLogicHandler {
     public static void onPlayerLoggedOutPodCleanup(PlayerEvent.PlayerLoggedOutEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         BLACK_HOLE_CACHE.remove(player.getUUID());
-        PlayerBodyAttachment logoutAtt = player.getData(YsmBodyMod.PLAYER_BODY);
-        if (logoutAtt.hasBody() && logoutAtt.getPendingLewdnessTicks() > 0) {
-            ItemStack eq = logoutAtt.getEquippedBody();
-            BodyContents bc = eq.get(YsmBodyMod.BODY_CONTENTS.get());
-            if (bc != null) {
-                int addPts = logoutAtt.getPendingLewdnessTicks() / 200;
-                int remT = logoutAtt.getPendingLewdnessTicks() % 200;
-                int newPts = Math.min(BodyContents.MAX_LEWDNESS_POINTS, bc.lewdnessPoints() + addPts);
-                ItemStack updated = eq.copy();
-                updated.set(YsmBodyMod.BODY_CONTENTS.get(), bc.withLewdness(newPts, remT));
-                logoutAtt.setEquippedBody(updated);
-                logoutAtt.setPendingLewdnessTicks(newPts >= BodyContents.MAX_LEWDNESS_POINTS ? 0 : remT);
-            }
-        }
+        flushDynamicBodyState(player, false);
         if (player.getVehicle() instanceof PodSeatEntity seat) {
             BlockPos podPos = seat.getPodPos();
             Level lvl = player.level();
@@ -3225,31 +3246,36 @@ public class BodyLogicHandler {
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onServerChat(ServerChatEvent event) {
         ServerPlayer player = event.getPlayer();
         if (player == null) return;
         int lewdLv = getBodyLewdnessLevel(player);
-        String pinkPrefix = (lewdLv >= 20) ? "§d" : "";
+        boolean pink = lewdLv >= 20;
+        String raw = event.getRawText();
+        String transformed = null;
+
         if (player.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) {
-            String raw = event.getRawText();
             int len = (raw == null) ? 1 : Math.max(1, raw.codePointCount(0, raw.length()));
-            String transformed = pinkPrefix + buildClimaxMoanText(player.getRandom(), len);
-            event.setMessage(Component.literal(transformed));
+            transformed = buildClimaxMoanText(player.getRandom(), len);
         } else if (hasLewdSpeech(player)) {
-            String transformed = pinkPrefix + LewdSpeechData.getRandomLine(player.getRandom());
-            event.setMessage(Component.literal(transformed));
+            transformed = LewdSpeechData.getRandomLine(player.getRandom());
         } else if (lewdLv >= 21 && player.getRandom().nextFloat() < 0.45F) {
-            String transformed = pinkPrefix + buildInterruptedMoan(player.getRandom(), event.getRawText());
-            event.setMessage(Component.literal(transformed));
+            transformed = buildInterruptedMoan(player.getRandom(), raw);
             if (!hasLewdnessClarityCharm(player)) {
                 addBodyLewdnessPoints(player, 1);
             }
         } else if (lewdLv >= 9) {
-            String transformed = pinkPrefix + insertGentleMoans(player.getRandom(), event.getRawText());
-            event.setMessage(Component.literal(transformed));
-        } else if (lewdLv >= 20) {
-            event.setMessage(Component.literal(pinkPrefix + event.getRawText()));
+            transformed = insertGentleMoans(player.getRandom(), raw);
+        } else if (pink) {
+            transformed = raw == null ? "" : raw;
+        }
+
+        if (transformed != null) {
+            Component comp = pink
+                    ? Component.literal("§d" + transformed).withStyle(ChatFormatting.LIGHT_PURPLE)
+                    : Component.literal(transformed);
+            event.setMessage(comp);
         }
     }
 

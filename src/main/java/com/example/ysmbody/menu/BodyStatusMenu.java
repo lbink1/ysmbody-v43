@@ -25,6 +25,7 @@ public class BodyStatusMenu extends AbstractContainerMenu {
     private final SimpleContainer specialContainer;
     private final SimpleContainer creativeBodyContainer;
     private boolean syncingCreativeBody = false;
+    private boolean syncingSpecialSlots = false;
 
     public BodyStatusMenu(int containerId, Inventory playerInv) {
         super(YsmBodyMod.BODY_STATUS_MENU.get(), containerId);
@@ -46,20 +47,27 @@ public class BodyStatusMenu extends AbstractContainerMenu {
 
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         if (att.hasBody()) {
-            BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
-            if (contents != null) {
-                if (!contents.specialSlot().isEmpty()) {
-                    this.specialContainer.setItem(0, contents.specialSlot().copy());
+            this.syncingSpecialSlots = true;
+            this.syncingCreativeBody = true;
+            try {
+                BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+                if (contents != null) {
+                    if (!contents.specialSlot().isEmpty()) {
+                        this.specialContainer.setItem(0, contents.specialSlot().copy());
+                    }
+                    if (!contents.charmSlot().isEmpty()) {
+                        this.specialContainer.setItem(1, contents.charmSlot().copy());
+                    }
+                    if (!contents.chastitySlot().isEmpty()) {
+                        this.specialContainer.setItem(2, contents.chastitySlot().copy());
+                    }
                 }
-                if (!contents.charmSlot().isEmpty()) {
-                    this.specialContainer.setItem(1, contents.charmSlot().copy());
+                if (player.getAbilities().instabuild) {
+                    this.creativeBodyContainer.setItem(0, att.getEquippedBody().copy());
                 }
-                if (!contents.chastitySlot().isEmpty()) {
-                    this.specialContainer.setItem(2, contents.chastitySlot().copy());
-                }
-            }
-            if (player.getAbilities().instabuild) {
-                this.creativeBodyContainer.setItem(0, att.getEquippedBody().copy());
+            } finally {
+                this.syncingSpecialSlots = false;
+                this.syncingCreativeBody = false;
             }
         }
 
@@ -262,46 +270,52 @@ public class BodyStatusMenu extends AbstractContainerMenu {
 
     public void refreshFromAttachment() {
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
-        if (att.hasBody()) {
-            BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
-            ItemStack latest0 = (contents != null) ? contents.specialSlot().copy() : ItemStack.EMPTY;
-            ItemStack latest1 = (contents != null) ? contents.charmSlot().copy() : ItemStack.EMPTY;
-            ItemStack latest2 = (contents != null) ? contents.chastitySlot().copy() : ItemStack.EMPTY;
-            if (!ItemStack.matches(this.specialContainer.getItem(0), latest0)) {
-                this.specialContainer.setItem(0, latest0);
-            }
-            if (!ItemStack.matches(this.specialContainer.getItem(1), latest1)) {
-                this.specialContainer.setItem(1, latest1);
-            }
-            if (!ItemStack.matches(this.specialContainer.getItem(2), latest2)) {
-                this.specialContainer.setItem(2, latest2);
-            }
-            if (player.getAbilities().instabuild && !ItemStack.matches(this.creativeBodyContainer.getItem(0), att.getEquippedBody())) {
-                syncingCreativeBody = true;
-                try {
-                    this.creativeBodyContainer.setItem(0, att.getEquippedBody().copy());
-                } finally {
-                    syncingCreativeBody = false;
+        syncingSpecialSlots = true;
+        try {
+            if (att.hasBody()) {
+                BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+                ItemStack latest0 = (contents != null) ? contents.specialSlot().copy() : ItemStack.EMPTY;
+                ItemStack latest1 = (contents != null) ? contents.charmSlot().copy() : ItemStack.EMPTY;
+                ItemStack latest2 = (contents != null) ? contents.chastitySlot().copy() : ItemStack.EMPTY;
+                if (!ItemStack.matches(this.specialContainer.getItem(0), latest0)) {
+                    this.specialContainer.setItem(0, latest0);
+                }
+                if (!ItemStack.matches(this.specialContainer.getItem(1), latest1)) {
+                    this.specialContainer.setItem(1, latest1);
+                }
+                if (!ItemStack.matches(this.specialContainer.getItem(2), latest2)) {
+                    this.specialContainer.setItem(2, latest2);
+                }
+                if (player.getAbilities().instabuild && !ItemStack.matches(this.creativeBodyContainer.getItem(0), att.getEquippedBody())) {
+                    syncingCreativeBody = true;
+                    try {
+                        this.creativeBodyContainer.setItem(0, att.getEquippedBody().copy());
+                    } finally {
+                        syncingCreativeBody = false;
+                    }
+                }
+            } else {
+                for (int i = 0; i < 3; i++) {
+                    if (!this.specialContainer.getItem(i).isEmpty()) {
+                        this.specialContainer.setItem(i, ItemStack.EMPTY);
+                    }
+                }
+                if (!this.creativeBodyContainer.getItem(0).isEmpty()) {
+                    syncingCreativeBody = true;
+                    try {
+                        this.creativeBodyContainer.setItem(0, ItemStack.EMPTY);
+                    } finally {
+                        syncingCreativeBody = false;
+                    }
                 }
             }
-        } else {
-            for (int i = 0; i < 3; i++) {
-                if (!this.specialContainer.getItem(i).isEmpty()) {
-                    this.specialContainer.setItem(i, ItemStack.EMPTY);
-                }
-            }
-            if (!this.creativeBodyContainer.getItem(0).isEmpty()) {
-                syncingCreativeBody = true;
-                try {
-                    this.creativeBodyContainer.setItem(0, ItemStack.EMPTY);
-                } finally {
-                    syncingCreativeBody = false;
-                }
-            }
+        } finally {
+            syncingSpecialSlots = false;
         }
     }
 
     private void saveSpecialSlotToBody() {
+        if (syncingSpecialSlots) return;
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         if (!att.hasBody()) return;
         ItemStack body = att.getEquippedBody();
@@ -318,8 +332,16 @@ public class BodyStatusMenu extends AbstractContainerMenu {
             updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(),
                     contents.withSpecialSlot(cur0).withCharmSlot(cur1).withChastitySlot(cur2));
             att.setEquippedBody(updatedBody);
+            if (!ItemStack.matches(contents.specialSlot(), cur0)) {
+                att.setLiveDildoChance(-1);
+            }
+            if (!ItemStack.matches(contents.chastitySlot(), cur2)) {
+                att.setStoredClimaxTicks(cur2.is(YsmBodyMod.CHASTITY_LOCK.get())
+                        ? ChastityLockItem.getData(cur2).storedClimaxTicks() : 0);
+            }
             if (player instanceof ServerPlayer serverPlayer) {
                 BodyLogicHandler.syncPlayerState(serverPlayer);
+                BodyLogicHandler.syncPostTrainState(serverPlayer);
             }
         }
     }

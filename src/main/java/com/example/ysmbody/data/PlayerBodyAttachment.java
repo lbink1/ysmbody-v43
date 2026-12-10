@@ -25,6 +25,8 @@ public class PlayerBodyAttachment implements INBTSerializable<CompoundTag> {
     private int pendingLewdnessTicks = 0;
     private int storedClimaxTicks = 0;
     private int chastityReleaseTicks = 0;
+    private int liveLewdnessPoints = -1;
+    private int liveDildoChance = -1;
 
     public ItemStack getEquippedBody() {
         return equippedBody;
@@ -171,6 +173,22 @@ public class PlayerBodyAttachment implements INBTSerializable<CompoundTag> {
         this.chastityReleaseTicks = Math.max(0, ticks);
     }
 
+    public int getLiveLewdnessPoints() {
+        return liveLewdnessPoints;
+    }
+
+    public void setLiveLewdnessPoints(int points) {
+        this.liveLewdnessPoints = points < 0 ? -1 : Math.min(BodyContents.MAX_LEWDNESS_POINTS, points);
+    }
+
+    public int getLiveDildoChance() {
+        return liveDildoChance;
+    }
+
+    public void setLiveDildoChance(int chance) {
+        this.liveDildoChance = chance < 0 ? -1 : Math.min(100, chance);
+    }
+
     @Override
     public CompoundTag serializeNBT(HolderLookup.Provider provider) {
         CompoundTag tag = new CompoundTag();
@@ -192,6 +210,8 @@ public class PlayerBodyAttachment implements INBTSerializable<CompoundTag> {
         tag.putInt("PendingLewdnessTicks", pendingLewdnessTicks);
         tag.putInt("StoredClimaxTicks", storedClimaxTicks);
         tag.putInt("ChastityReleaseTicks", chastityReleaseTicks);
+        tag.putInt("LiveLewdnessPoints", liveLewdnessPoints);
+        tag.putInt("LiveDildoChance", liveDildoChance);
         return tag;
     }
 
@@ -221,5 +241,7 @@ public class PlayerBodyAttachment implements INBTSerializable<CompoundTag> {
         this.pendingLewdnessTicks = Math.max(0, tag.getInt("PendingLewdnessTicks"));
         this.storedClimaxTicks = Math.max(0, tag.getInt("StoredClimaxTicks"));
         this.chastityReleaseTicks = Math.max(0, tag.getInt("ChastityReleaseTicks"));
+        this.liveLewdnessPoints = tag.contains("LiveLewdnessPoints") ? tag.getInt("LiveLewdnessPoints") : -1;
+        this.liveDildoChance = tag.contains("LiveDildoChance") ? tag.getInt("LiveDildoChance") : -1;
     }
 }

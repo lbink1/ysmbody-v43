@@ -321,6 +321,8 @@ public class NetworkHandler {
     private static void handleOpenBodyMenu(OpenBodyMenuPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (context.player() instanceof ServerPlayer player) {
+                BodyLogicHandler.flushDynamicBodyState(player, true);
+                BodyLogicHandler.syncPostTrainState(player);
                 player.openMenu(new SimpleMenuProvider(
                         (containerId, playerInv, p) -> new BodyStatusMenu(containerId, playerInv),
                         Component.translatable("gui.ysmbody.body_menu_title")

@@ -57,7 +57,9 @@ public class LewdnessTotemItem extends Item {
         updated.set(YsmBodyMod.BODY_CONTENTS.get(), c.withLewdness(pts, 0));
         att.setEquippedBody(updated);
         att.setPendingLewdnessTicks(0);
+        att.setLiveLewdnessPoints(pts);
         BodyLogicHandler.syncPlayerState(target);
+        BodyLogicHandler.syncPostTrainState(target);
 
         user.displayClientMessage(Component.literal("§d已将 §f" + target.getGameProfile().getName() + " §d的身体淫乱等级设为 §lLv." + clampedLv), true);
         if (target != user) {

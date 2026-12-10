@@ -34,6 +34,7 @@ public class ClientPacketHandler {
     public static boolean clientHasFreeQuota = true;
     public static Map<String, String> clientPurchasedOwners = new HashMap<>();
     public static final Map<Integer, StandRenderInfo> armorStandData = new HashMap<>();
+    private static final Map<Integer, String> lastAppliedYsmModelKey = new HashMap<>();
 
     public static int editingArmorStandId = -1;
     public static String editingStandModelId = "";
@@ -51,14 +52,21 @@ public class ClientPacketHandler {
                     PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
                     att.setEquippedBody(payload.bodyStack());
                     player.refreshDisplayName();
+                    String targetModel = "default";
+                    String targetTex = "-";
                     if (!payload.bodyStack().isEmpty()) {
                         BodyContents contents = payload.bodyStack().get(YsmBodyMod.BODY_CONTENTS.get());
                         if (contents != null) {
-                            // 使用 enforceClientPlayerYsm：仅在模型不一致时切模，绝不重置或打断正在播放的 YSM 动画
-                            YsmBridge.enforceClientPlayerYsm(player, contents.modelId(), contents.textureId());
+                            targetModel = contents.modelId();
+                            targetTex = contents.textureId();
                         }
-                    } else {
-                        YsmBridge.enforceClientPlayerYsm(player, "default", "-");
+                    }
+                    String targetKey = targetModel + "|" + targetTex;
+                    String prevKey = lastAppliedYsmModelKey.get(payload.entityId());
+                    if (!targetKey.equals(prevKey)) {
+                        lastAppliedYsmModelKey.put(payload.entityId(), targetKey);
+                        // 仅当模型或贴图实际变化时才调用 YSM 反射切模，避免配件/数值更新引起卡顿
+                        YsmBridge.enforceClientPlayerYsm(player, targetModel, targetTex);
                     }
                 }
             }
@@ -171,6 +179,8 @@ public class ClientPacketHandler {
                 att.setPostTrainAfterglowTicks(payload.postTrainAfterglowTicks());
                 att.setLewdArousal(payload.lewdArousal());
                 att.setHolyWaterUnlockTicks(payload.holyWaterUnlockTicks());
+                att.setLiveLewdnessPoints(payload.liveLewdnessPoints());
+                att.setStoredClimaxTicks(payload.storedClimaxTicks());
             }
         });
     }

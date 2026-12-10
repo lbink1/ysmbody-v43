@@ -43,8 +43,6 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
             "Lv.21 说话被打断成淫叫+淫乱度",
             "Lv.22 激烈运动累计发情高潮",
             "Lv.23 玩具高潮时长+15s",
-            "Lv.23+ 粉色贞操带: 屏蔽高潮I, 高潮II降为I且时间减半并储存(上限5分钟, 超限原地高潮)",
-            "Lv.23+ 贞操带钥匙: 解除粉色贞操带并立即触发高潮II释放全部储存时间",
             "Lv.24 高潮期间无法离开身体",
             "Lv.25 入体自动高潮I (15s)",
             "Lv.26 离体35%概率被吸回",
@@ -90,7 +88,8 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
         }).bounds(left + 174, top + 24, 54, 18).build();
         this.addRenderableWidget(effectsToggleBtn);
 
-        int panelLeft = left + this.imageWidth + 4;
+        int pW = getEffectsPanelWidth();
+        int panelLeft = getEffectsPanelLeft();
         prevPageBtn = Button.builder(Component.literal("<"), b -> {
             if (effectsPage > 0) effectsPage--;
             updateEffectNavButtons();
@@ -100,15 +99,35 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
             int maxPage = Math.max(0, (LEWD_EFFECT_DESCS.length - 1) / EFFECTS_PER_PAGE);
             if (effectsPage < maxPage) effectsPage++;
             updateEffectNavButtons();
-        }).bounds(panelLeft + 150, top + this.imageHeight - 22, 24, 16).build();
+        }).bounds(panelLeft + pW - 30, top + this.imageHeight - 22, 24, 16).build();
 
         this.addRenderableWidget(prevPageBtn);
         this.addRenderableWidget(nextPageBtn);
         updateEffectNavButtons();
     }
 
+    private int getEffectsPanelWidth() {
+        return 168;
+    }
+
+    private int getEffectsPanelLeft() {
+        int pW = getEffectsPanelWidth();
+        int rightX = this.leftPos + this.imageWidth + 4;
+        if (rightX + pW <= this.width - 4) {
+            return rightX;
+        }
+        // 屏幕较窄时将淫乱效果面板贴右对齐并保证左右边界完全在窗口内，避免翻页按钮超出屏幕
+        return Math.max(4, this.width - pW - 4);
+    }
+
     private void updateEffectNavButtons() {
         if (prevPageBtn == null || nextPageBtn == null) return;
+        int pW = getEffectsPanelWidth();
+        int pLeft = getEffectsPanelLeft();
+        prevPageBtn.setX(pLeft + 6);
+        prevPageBtn.setY(this.topPos + this.imageHeight - 22);
+        nextPageBtn.setX(pLeft + pW - 30);
+        nextPageBtn.setY(this.topPos + this.imageHeight - 22);
         prevPageBtn.visible = showEffectsPanel;
         nextPageBtn.visible = showEffectsPanel;
         int maxPage = Math.max(0, (LEWD_EFFECT_DESCS.length - 1) / EFFECTS_PER_PAGE);
@@ -150,11 +169,11 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
             graphics.renderOutline(sx, sy, 18, 18, 0xFF4A5572);
         }
 
-        // Side panel for viewing unlocked lewdness effects
+        // Side panel for viewing unlocked lewdness effects (clamped inside screen bounds)
         if (showEffectsPanel) {
-            int pX = left + this.imageWidth + 4;
-            int pW = 180;
-            graphics.fill(pX, top, pX + pW, top + this.imageHeight, 0xEE181224);
+            int pX = getEffectsPanelLeft();
+            int pW = getEffectsPanelWidth();
+            graphics.fill(pX, top, pX + pW, top + this.imageHeight, 0xF2181224);
             graphics.renderOutline(pX, top, pW, this.imageHeight, 0xFFFF66B2);
         }
     }
@@ -185,12 +204,14 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
                 }
                 BodyContents contents = body.get(YsmBodyMod.BODY_CONTENTS.get());
                 if (contents != null) {
-                    curLewdLv = contents.lewdnessLevel();
+                    int livePts = att.getLiveLewdnessPoints() >= 0 ? att.getLiveLewdnessPoints() : contents.lewdnessPoints();
+                    curLewdLv = Math.min(BodyContents.MAX_LEWDNESS_LEVEL, livePts / BodyContents.POINTS_PER_LEWDNESS_LEVEL);
+                    int ptsInLv = livePts % BodyContents.POINTS_PER_LEWDNESS_LEVEL;
                     graphics.drawString(this.font, "§f模型: §e" + contents.modelDisplayName(), bodySlotX + 26, bodySlotY - 1, 0xFFFFFF);
                     graphics.drawString(this.font, "§f署名: §6" + contents.getEffectiveOverheadName(), bodySlotX + 26, bodySlotY + 9, 0xFFFFFF);
                     String lewdText = curLewdLv >= BodyContents.MAX_LEWDNESS_LEVEL
                             ? ("§d淫乱度: Lv." + curLewdLv + " §5(MAX)")
-                            : ("§d淫乱度: Lv." + curLewdLv + " §7(" + contents.lewdnessPointsInCurrentLevel() + "/10)");
+                            : ("§d淫乱度: Lv." + curLewdLv + " §7(" + ptsInLv + "/10)");
                     graphics.drawString(this.font, lewdText, bodySlotX + 26, bodySlotY + 19, 0xFFFFFF);
 
                     if (BodyLogicHandler.isInTrainingPod(mc.player)) {
@@ -219,8 +240,8 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
         }
 
         if (showEffectsPanel) {
-            int pX = this.imageWidth + 4;
-            int pW = 180;
+            int pX = getEffectsPanelLeft() - this.leftPos;
+            int pW = getEffectsPanelWidth();
             graphics.drawCenteredString(this.font, "§d§l身体淫乱效果 §7(Lv." + curLewdLv + "/34)", pX + pW / 2, 8, 0xFFFFFF);
             int start = effectsPage * EFFECTS_PER_PAGE;
             int end = Math.min(LEWD_EFFECT_DESCS.length, start + EFFECTS_PER_PAGE);
@@ -229,7 +250,7 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
                 int reqLv = i + 1;
                 boolean unlocked = curLewdLv >= reqLv;
                 String line = (unlocked ? "§d✔ " : "§8✖ ") + LEWD_EFFECT_DESCS[i];
-                graphics.drawString(this.font, line, pX + 6, y, unlocked ? 0xFF99DD : 0x666666);
+                graphics.drawString(this.font, line, pX + 5, y, unlocked ? 0xFF99DD : 0x666666);
                 y += 14;
             }
             int totalPages = (LEWD_EFFECT_DESCS.length + EFFECTS_PER_PAGE - 1) / EFFECTS_PER_PAGE;
