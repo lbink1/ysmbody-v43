@@ -3,7 +3,11 @@ package com.example.ysmbody;
 import com.example.ysmbody.block.BodyPodBlock;
 import com.example.ysmbody.block.BodyPodBlockEntity;
 import com.example.ysmbody.block.LoveJuiceCollectorBlock;
+import com.example.ysmbody.block.FixedDildoBlock;
 import com.example.ysmbody.block.LoveJuiceCollectorBlockEntity;
+import com.google.common.collect.ImmutableSet;
+import net.minecraft.world.entity.ai.village.poi.PoiType;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import com.example.ysmbody.data.BodyContents;
 import com.example.ysmbody.data.ChastityLockData;
 import com.example.ysmbody.data.BrainwashRemoteData;
@@ -41,6 +45,12 @@ import com.example.ysmbody.item.RemoteVibratorEggItem;
 import com.example.ysmbody.item.SoulSalvageItem;
 import com.example.ysmbody.item.DildoItem;
 import com.example.ysmbody.item.VibratingDildoItem;
+import com.example.ysmbody.item.HollowBodyEggBaseItem;
+import com.example.ysmbody.item.HollowUpgradeBlankModuleItem;
+import com.example.ysmbody.item.MysteryLoveJuiceBottleItem;
+import com.example.ysmbody.item.NippleBellClampsItem;
+import com.example.ysmbody.item.ThickLoveJuiceBottleItem;
+import com.example.ysmbody.item.VibratingNippleBellClampsItem;
 import com.example.ysmbody.item.VibratorEggItem;
 import com.example.ysmbody.item.BlackHoleTotemItem;
 import com.example.ysmbody.item.LewdTotemItem;
@@ -117,6 +127,8 @@ public class YsmBodyMod {
     public static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, MODID);
     public static final DeferredRegister<ArmorMaterial> ARMOR_MATERIALS = DeferredRegister.create(Registries.ARMOR_MATERIAL, MODID);
     public static final DeferredRegister<SoundEvent> SOUND_EVENTS = DeferredRegister.create(Registries.SOUND_EVENT, MODID);
+    public static final DeferredRegister<PoiType> POI_TYPES = DeferredRegister.create(Registries.POINT_OF_INTEREST_TYPE, MODID);
+    public static final DeferredRegister<VillagerProfession> VILLAGER_PROFESSIONS = DeferredRegister.create(Registries.VILLAGER_PROFESSION, MODID);
 
     public static final DeferredHolder<SoundEvent, SoundEvent> HEELS_STEP_SOUND =
             SOUND_EVENTS.register("heels_step", () -> SoundEvent.createVariableRangeEvent(
@@ -200,8 +212,28 @@ public class YsmBodyMod {
                     .persistent(com.mojang.serialization.Codec.INT)
                     .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.VAR_INT));
 
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> BELL_CHANCE =
+            DATA_COMPONENTS.registerComponentType("bell_chance", builder -> builder
+                    .persistent(com.mojang.serialization.Codec.INT)
+                    .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.VAR_INT));
+
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<String>> LOVE_JUICE_MODEL_ID =
+            DATA_COMPONENTS.registerComponentType("love_juice_model_id", builder -> builder
+                    .persistent(com.mojang.serialization.Codec.STRING)
+                    .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.STRING_UTF8));
+
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<String>> LOVE_JUICE_TEXTURE_ID =
+            DATA_COMPONENTS.registerComponentType("love_juice_texture_id", builder -> builder
+                    .persistent(com.mojang.serialization.Codec.STRING)
+                    .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.STRING_UTF8));
+
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> HIGH_PURITY_JUICE =
             DATA_COMPONENTS.registerComponentType("high_purity_juice", builder -> builder
+                    .persistent(com.mojang.serialization.Codec.BOOL)
+                    .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.BOOL));
+
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> MIXED_JUICE =
+            DATA_COMPONENTS.registerComponentType("mixed_juice", builder -> builder
                     .persistent(com.mojang.serialization.Codec.BOOL)
                     .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.BOOL));
 
@@ -248,6 +280,38 @@ public class YsmBodyMod {
 
     public static final DeferredItem<VibratingDildoItem> VIBRATING_DILDO =
             ITEMS.register("vibrating_dildo", () -> new VibratingDildoItem(new Item.Properties().stacksTo(1)));
+
+    public static final DeferredItem<NippleBellClampsItem> NIPPLE_BELL_CLAMPS =
+            ITEMS.register("nipple_bell_clamps", () -> new NippleBellClampsItem(new Item.Properties().stacksTo(1)));
+
+    public static final DeferredItem<VibratingNippleBellClampsItem> VIBRATING_NIPPLE_BELL_CLAMPS =
+            ITEMS.register("vibrating_nipple_bell_clamps", () -> new VibratingNippleBellClampsItem(new Item.Properties().stacksTo(1)));
+
+    public static final DeferredItem<HollowBodyEggBaseItem> HOLLOW_BODY_EGG_BASE =
+            ITEMS.register("hollow_body_egg_base", () -> new HollowBodyEggBaseItem(new Item.Properties().stacksTo(16).rarity(Rarity.UNCOMMON)));
+
+    public static final DeferredItem<HollowUpgradeBlankModuleItem> HOLLOW_UPGRADE_BLANK_MODULE =
+            ITEMS.register("hollow_upgrade_blank_module", () -> new HollowUpgradeBlankModuleItem(new Item.Properties().stacksTo(16).rarity(Rarity.UNCOMMON)));
+
+    public static final DeferredBlock<Block> FIXED_DILDO = BLOCKS.register("fixed_dildo",
+            () -> new FixedDildoBlock(BlockBehaviour.Properties.of().strength(1.5f).noOcclusion()
+                    .isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false)));
+
+    public static final DeferredItem<BlockItem> FIXED_DILDO_ITEM =
+            ITEMS.registerSimpleBlockItem("fixed_dildo", FIXED_DILDO);
+
+    public static final DeferredHolder<PoiType, PoiType> TOY_MERCHANT_POI = POI_TYPES.register("toy_merchant_poi",
+            () -> new PoiType(ImmutableSet.copyOf(FIXED_DILDO.get().getStateDefinition().getPossibleStates()), 1, 1));
+
+    public static final DeferredHolder<VillagerProfession, VillagerProfession> TOY_MERCHANT_PROFESSION =
+            VILLAGER_PROFESSIONS.register("toy_merchant", () -> new VillagerProfession(
+                    "toy_merchant",
+                    holder -> holder.is(TOY_MERCHANT_POI.getKey()),
+                    holder -> holder.is(TOY_MERCHANT_POI.getKey()),
+                    ImmutableSet.of(),
+                    ImmutableSet.of(),
+                    SoundEvents.VILLAGER_WORK_CLERIC
+            ));
 
     public static final DeferredItem<BrainwashRemoteItem> BRAINWASH_REMOTE =
             ITEMS.register("brainwash_remote", () -> new BrainwashRemoteItem(new Item.Properties().stacksTo(1)));
@@ -330,6 +394,12 @@ public class YsmBodyMod {
 
     public static final DeferredItem<LoveJuiceBottleItem> LOVE_JUICE_BOTTLE =
             ITEMS.register("love_juice_bottle", () -> new LoveJuiceBottleItem(new Item.Properties().stacksTo(16)));
+
+    public static final DeferredItem<ThickLoveJuiceBottleItem> THICK_LOVE_JUICE_BOTTLE =
+            ITEMS.register("thick_love_juice_bottle", () -> new ThickLoveJuiceBottleItem(new Item.Properties().stacksTo(16).rarity(Rarity.RARE)));
+
+    public static final DeferredItem<MysteryLoveJuiceBottleItem> MYSTERY_LOVE_JUICE_BOTTLE =
+            ITEMS.register("mystery_love_juice_bottle", () -> new MysteryLoveJuiceBottleItem(new Item.Properties().stacksTo(16).rarity(Rarity.UNCOMMON)));
 
     public static final DeferredItem<CustomHolyWaterItem> CUSTOM_HOLY_WATER =
             ITEMS.register("custom_holy_water", () -> new CustomHolyWaterItem(new Item.Properties().stacksTo(16)));
@@ -457,6 +527,8 @@ public class YsmBodyMod {
         MENUS.register(modEventBus);
         ARMOR_MATERIALS.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);
+        POI_TYPES.register(modEventBus);
+        VILLAGER_PROFESSIONS.register(modEventBus);
 
         modEventBus.addListener(NetworkHandler::register);
         modEventBus.addListener(this::addCreative);
@@ -493,6 +565,13 @@ public class YsmBodyMod {
             event.accept(REMOTE_VIBRATOR_EGG);
             event.accept(DILDO);
             event.accept(VIBRATING_DILDO);
+            event.accept(FIXED_DILDO_ITEM);
+            event.accept(NIPPLE_BELL_CLAMPS);
+            event.accept(VIBRATING_NIPPLE_BELL_CLAMPS);
+            event.accept(HOLLOW_BODY_EGG_BASE);
+            event.accept(HOLLOW_UPGRADE_BLANK_MODULE);
+            event.accept(THICK_LOVE_JUICE_BOTTLE);
+            event.accept(MYSTERY_LOVE_JUICE_BOTTLE);
             event.accept(REMOTE_CONTROLLER);
             event.accept(APHRODISIAC_CHARM_1);
             event.accept(APHRODISIAC_CHARM_2);

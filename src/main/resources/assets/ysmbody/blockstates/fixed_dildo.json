@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "ysmbody:block/fixed_dildo"
+    },
+    "facing=east": {
+      "model": "ysmbody:block/fixed_dildo",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "ysmbody:block/fixed_dildo",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "ysmbody:block/fixed_dildo",
+      "y": 270
+    }
+  }
+}

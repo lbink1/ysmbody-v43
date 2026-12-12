@@ -20,40 +20,31 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
     private static final String[] LEWD_EFFECT_DESCS = {
-            "Lv.1 玩具触发高潮时间-20%",
+            "Lv.1 玩具触发高潮时间-10%",
             "Lv.2 无跳蛋也会自己滴水",
-            "Lv.3 入体自动高潮I (5s)",
-            "Lv.4 走路偶尔发出啾啾声",
-            "Lv.5 玩具高潮时长+5s",
-            "Lv.6 洗脑舱更易高潮且更久",
-            "Lv.7 高潮不应期减少50%",
-            "Lv.8 入体自动高潮I (10s)",
+            "Lv.3 走路偶尔发出啾啾声",
+            "Lv.4 洗脑舱更易高潮且更久",
+            "Lv.5 高潮不应期减少50%",
+            "Lv.6 玩具增益(蛋力量/茎速度/夹急迫)",
+            "Lv.7 玩具高潮时长+5秒",
+            "Lv.8 消除塞入道具的缓慢效果",
             "Lv.9 说话夹杂娇喘与♡",
-            "Lv.10 未塞激活玩具虚弱/疲劳I",
+            "Lv.10 入体自动高潮I (10秒)",
             "Lv.11 裆部发出粉色荧光",
-            "Lv.12 玩具触发高潮时间-50%",
-            "Lv.13 玩具高潮时长+10s",
-            "Lv.14 空体怪移速变快",
-            "Lv.15 每5分钟公屏发淫语",
-            "Lv.16 未塞激活玩具虚弱/疲劳II",
+            "Lv.12 空体怪移速变快",
+            "Lv.13 村民交易折扣, 玩具商半价",
+            "Lv.14 未塞激活玩具虚弱/疲劳I",
+            "Lv.15 高潮期间获得生命恢复",
+            "Lv.16 每5分钟公屏发淫语",
             "Lv.17 普通高潮直接升为高潮II",
-            "Lv.18 被他人空手右键即高潮",
-            "Lv.19 每3分钟公屏发淫语",
-            "Lv.20 公屏发言变为粉色",
-            "Lv.21 说话被打断成淫叫+淫乱度",
-            "Lv.22 激烈运动累计发情高潮",
-            "Lv.23 玩具高潮时长+15s",
-            "Lv.24 高潮期间无法离开身体",
-            "Lv.25 入体自动高潮I (15s)",
-            "Lv.26 离体35%概率被吸回",
-            "Lv.27 入体自动高潮II (15s)",
-            "Lv.28 离体70%概率被吸回",
-            "Lv.29 每2分钟公屏发淫语",
-            "Lv.30 特殊栏物品需喝圣水取出",
-            "Lv.31 未塞激活玩具无法行动",
-            "Lv.32 仅限洗脑服/裤且移动易高潮",
-            "Lv.33 可产出高纯度淫水(效果翻倍)",
-            "Lv.34 入体全服播报肉便器上线"
+            "Lv.18 说话被打断成淫叫",
+            "Lv.19 穿护甲/裤子激烈运动累计高潮",
+            "Lv.20 玩具高潮时长+15秒",
+            "Lv.21 高潮期间无法离开身体",
+            "Lv.22 入体自动高潮I (15秒)",
+            "Lv.23 贞操带储存上限升至10分钟",
+            "Lv.24 可产出浓厚淫水(效果翻倍)",
+            "Lv.25 进入身体后全服务器播报"
     };
 
     private Button detachBtn;
@@ -107,7 +98,7 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
     }
 
     private int getEffectsPanelWidth() {
-        return 168;
+        return 184;
     }
 
     private int getEffectsPanelLeft() {
@@ -151,17 +142,17 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
         boolean isCreative = Minecraft.getInstance().player != null && Minecraft.getInstance().player.getAbilities().instabuild;
         graphics.renderOutline(bodySlotX, bodySlotY, 20, 20, isCreative ? 0xFFFFAA33 : 0xFF99B2E6);
 
-        // 3 Special accessory slot frames: Slot 0 (玩具), Slot 1 (符文), Slot 2 (贞操带)
-        int[] spXs = {left + 75, left + 111, left + 147};
-        int[] spColors = {0xFFE582B5, 0xFF64D2FF, 0xFFFF66B2};
+        // 4 Special accessory slot frames: Slot 0 (玩具), Slot 1 (符文), Slot 2 (贞操带), Slot 3 (乳夹)
+        int[] spXs = {left + 51, left + 91, left + 131, left + 171};
+        int[] spColors = {0xFFE582B5, 0xFF64D2FF, 0xFFFF66B2, 0xFFFFCC44};
         int spY = top + 67;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             graphics.fill(spXs[i], spY, spXs[i] + 18, spY + 18, 0xFF262D3F);
             graphics.renderOutline(spXs[i], spY, 18, 18, spColors[i]);
         }
 
-        // Player inventory & hotbar slot backgrounds (slots 4..39)
-        for (int i = 4; i < this.menu.slots.size(); i++) {
+        // Player inventory & hotbar slot backgrounds (slots 5..40)
+        for (int i = 5; i < this.menu.slots.size(); i++) {
             Slot s = this.menu.slots.get(i);
             int sx = left + s.x - 1;
             int sy = top + s.y - 1;
@@ -181,9 +172,10 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         graphics.drawCenteredString(this.font, "§b§l当前身体状态", this.imageWidth / 2, 8, 0xFFFFFF);
-        graphics.drawCenteredString(this.font, "§d玩具", 84, 56, 0xE582B5);
-        graphics.drawCenteredString(this.font, "§b符文", 120, 56, 0x64D2FF);
-        graphics.drawCenteredString(this.font, "§d贞操带", 156, 56, 0xFF66B2);
+        graphics.drawCenteredString(this.font, "§d玩具", 60, 56, 0xE582B5);
+        graphics.drawCenteredString(this.font, "§b符文", 100, 56, 0x64D2FF);
+        graphics.drawCenteredString(this.font, "§d贞操带", 140, 56, 0xFF66B2);
+        graphics.drawCenteredString(this.font, "§e乳夹", 180, 56, 0xFFCC44);
 
         Minecraft mc = Minecraft.getInstance();
         int curLewdLv = 0;
@@ -211,13 +203,13 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
                     graphics.drawString(this.font, "§f署名: §6" + contents.getEffectiveOverheadName(), bodySlotX + 26, bodySlotY + 9, 0xFFFFFF);
                     String lewdText = curLewdLv >= BodyContents.MAX_LEWDNESS_LEVEL
                             ? ("§d淫乱度: Lv." + curLewdLv + " §5(MAX)")
-                            : ("§d淫乱度: Lv." + curLewdLv + " §7(" + ptsInLv + "/10)");
+                            : ("§d淫乱度: Lv." + curLewdLv + " §7(" + ptsInLv + "/" + BodyContents.POINTS_PER_LEWDNESS_LEVEL + ")");
                     graphics.drawString(this.font, lewdText, bodySlotX + 26, bodySlotY + 19, 0xFFFFFF);
 
                     if (BodyLogicHandler.isInTrainingPod(mc.player)) {
                         detachBtn.setMessage(Component.literal("§d♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡"));
                         detachBtn.active = false;
-                    } else if (curLewdLv >= 24 && mc.player.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) {
+                    } else if (curLewdLv >= 21 && mc.player.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) {
                         detachBtn.setMessage(Component.literal("§c高潮时无法离开这具身体"));
                         detachBtn.active = false;
                     } else if (mc.player.hasEffect(YsmBodyMod.SOUL_BINDING_EFFECT)) {
@@ -242,7 +234,7 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
         if (showEffectsPanel) {
             int pX = getEffectsPanelLeft() - this.leftPos;
             int pW = getEffectsPanelWidth();
-            graphics.drawCenteredString(this.font, "§d§l身体淫乱效果 §7(Lv." + curLewdLv + "/34)", pX + pW / 2, 8, 0xFFFFFF);
+            graphics.drawCenteredString(this.font, "§d§l身体淫乱效果 §7(Lv." + curLewdLv + "/" + BodyContents.MAX_LEWDNESS_LEVEL + ")", pX + pW / 2, 8, 0xFFFFFF);
             int start = effectsPage * EFFECTS_PER_PAGE;
             int end = Math.min(LEWD_EFFECT_DESCS.length, start + EFFECTS_PER_PAGE);
             int y = 24;
@@ -265,9 +257,9 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null && !mc.player.getData(YsmBodyMod.PLAYER_BODY).hasBody()) {
-            // Lock 3 special slots and main inventory slots (4..30) while in slime form
-            for (int i = 0; i <= 30; i++) {
-                if (i == 3 && mc.player.getAbilities().instabuild) continue;
+            // Lock 4 special slots and main inventory slots (5..31) while in slime form
+            for (int i = 0; i <= 31; i++) {
+                if (i == 4 && mc.player.getAbilities().instabuild) continue;
                 Slot s = this.menu.slots.get(i);
                 graphics.fill(this.leftPos + s.x, this.topPos + s.y, this.leftPos + s.x + 16, this.topPos + s.y + 16, 0xCC3A1010);
                 graphics.drawCenteredString(this.font, "§c×", this.leftPos + s.x + 8, this.topPos + s.y + 4, 0xFF5555);

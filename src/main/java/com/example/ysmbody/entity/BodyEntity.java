@@ -118,15 +118,24 @@ public class BodyEntity extends Entity {
             ItemStack stack = getBodyStack();
             if (!stack.isEmpty()) {
                 BodyContents contents = stack.get(YsmBodyMod.BODY_CONTENTS.get());
-                if (contents != null && !contents.specialSlot().isEmpty()) {
-                    ItemStack special = contents.specialSlot();
+                if (contents != null) {
                     int activeGear = 0;
-                    if (special.is(YsmBodyMod.VIBRATOR_EGG.get())) {
-                        activeGear = 2;
-                    } else if (special.is(YsmBodyMod.REMOTE_VIBRATOR_EGG.get()) || special.is(YsmBodyMod.VIBRATING_DILDO.get())) {
-                        RemoteEggData data = special.get(YsmBodyMod.REMOTE_EGG_DATA.get());
+                    ItemStack special = contents.specialSlot();
+                    if (!special.isEmpty()) {
+                        if (special.is(YsmBodyMod.VIBRATOR_EGG.get())) {
+                            activeGear = 2;
+                        } else if (special.is(YsmBodyMod.REMOTE_VIBRATOR_EGG.get()) || special.is(YsmBodyMod.VIBRATING_DILDO.get())) {
+                            RemoteEggData data = special.get(YsmBodyMod.REMOTE_EGG_DATA.get());
+                            if (data != null && data.enabled()) {
+                                activeGear = Math.max(activeGear, data.clampedGear());
+                            }
+                        }
+                    }
+                    ItemStack nipple = contents.nippleSlot();
+                    if (!nipple.isEmpty() && nipple.is(YsmBodyMod.VIBRATING_NIPPLE_BELL_CLAMPS.get())) {
+                        RemoteEggData data = nipple.get(YsmBodyMod.REMOTE_EGG_DATA.get());
                         if (data != null && data.enabled()) {
-                            activeGear = data.clampedGear();
+                            activeGear = Math.max(activeGear, data.clampedGear());
                         }
                     }
 

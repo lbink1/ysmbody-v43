@@ -12,6 +12,7 @@ public record ChastityLockData(
         boolean locked
 ) {
     public static final int MAX_STORED_TICKS = 6000; // 5 minutes = 6000 ticks
+    public static final int MAX_STORED_TICKS_ENHANCED = 12000; // 10 minutes = 12000 ticks (Lv.23)
 
     public static final Codec<ChastityLockData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.INT.optionalFieldOf("stored_climax_ticks", 0).forGetter(ChastityLockData::storedClimaxTicks),

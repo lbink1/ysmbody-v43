@@ -84,7 +84,7 @@ public class BodyShellItem extends Item {
             }
             String lewdLine = contents.lewdnessLevel() >= BodyContents.MAX_LEWDNESS_LEVEL
                     ? ("§d淫乱度: Lv." + contents.lewdnessLevel() + " (MAX)")
-                    : ("§d淫乱度: Lv." + contents.lewdnessLevel() + " (" + contents.lewdnessPointsInCurrentLevel() + "/10)");
+                    : ("§d淫乱度: Lv." + contents.lewdnessLevel() + " (" + contents.lewdnessPointsInCurrentLevel() + "/" + BodyContents.POINTS_PER_LEWDNESS_LEVEL + ")");
             tooltip.add(Component.literal(lewdLine));
             long itemCount = contents.storedSlots().stream().filter(s -> !s.isEmpty()).count();
             tooltip.add(Component.translatable("tooltip.ysmbody.stored_count", itemCount).withStyle(ChatFormatting.GRAY));

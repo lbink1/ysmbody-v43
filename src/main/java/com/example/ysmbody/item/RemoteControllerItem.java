@@ -62,7 +62,7 @@ public class RemoteControllerItem extends Item {
     private static ItemStack findUnboundRemoteEgg(Inventory inv) {
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack s = inv.getItem(i);
-            if (s.is(YsmBodyMod.REMOTE_VIBRATOR_EGG.get()) || s.is(YsmBodyMod.VIBRATING_DILDO.get())) {
+            if (s.is(YsmBodyMod.REMOTE_VIBRATOR_EGG.get()) || s.is(YsmBodyMod.VIBRATING_DILDO.get()) || s.is(YsmBodyMod.VIBRATING_NIPPLE_BELL_CLAMPS.get())) {
                 RemoteEggData d = s.get(YsmBodyMod.REMOTE_EGG_DATA.get());
                 if (d == null || !d.isBound()) {
                     return s;

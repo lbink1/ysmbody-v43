@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "ysmbody:item/hollow_upgrade_blank_module"
+  }
+}

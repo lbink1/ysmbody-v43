@@ -1,17 +1,20 @@
 package com.example.ysmbody.item;
 
 import com.example.ysmbody.YsmBodyMod;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUtils;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.Level;
 
@@ -23,6 +26,32 @@ public class LoveJuiceBottleItem extends Item {
 
     public LoveJuiceBottleItem(Properties properties) {
         super(properties);
+    }
+
+    public static ItemStack createCharacterJuice(Item item, String ownerName, String modelId, String textureId) {
+        ItemStack stack = new ItemStack(item);
+        if (ownerName != null && !ownerName.isBlank()) {
+            stack.set(YsmBodyMod.LOVE_JUICE_OWNER.get(), ownerName);
+        }
+        if (modelId != null && !modelId.isBlank()) {
+            stack.set(YsmBodyMod.LOVE_JUICE_MODEL_ID.get(), modelId);
+        }
+        if (textureId != null && !textureId.isBlank()) {
+            stack.set(YsmBodyMod.LOVE_JUICE_TEXTURE_ID.get(), textureId);
+        }
+        return stack;
+    }
+
+    public static String getModelId(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "";
+        String val = stack.get(YsmBodyMod.LOVE_JUICE_MODEL_ID.get());
+        return val == null ? "" : val;
+    }
+
+    public static String getTextureId(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "-";
+        String val = stack.get(YsmBodyMod.LOVE_JUICE_TEXTURE_ID.get());
+        return (val == null || val.isBlank()) ? "-" : val;
     }
 
     public static String getRawLabel(ItemStack stack) {
@@ -55,18 +84,47 @@ public class LoveJuiceBottleItem extends Item {
         return parseSources(getRawLabel(stack)).size() == 1;
     }
 
+    public static boolean isMixedBottle(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (Boolean.TRUE.equals(stack.get(YsmBodyMod.MIXED_JUICE.get()))) return true;
+        return parseSources(getRawLabel(stack)).size() >= 2;
+    }
+
+    @Override
+    public void inventoryTick(ItemStack stack, Level level, Entity entity, int slotId, boolean isSelected) {
+        if (!level.isClientSide && stack.is(YsmBodyMod.LOVE_JUICE_BOTTLE.get())) {
+            if (parseSources(getRawLabel(stack)).size() >= 2
+                    && !Boolean.TRUE.equals(stack.get(YsmBodyMod.MIXED_JUICE.get()))) {
+                stack.set(YsmBodyMod.MIXED_JUICE.get(), true);
+            }
+        }
+    }
+
     @Override
     public Component getName(ItemStack stack) {
         String raw = getRawLabel(stack);
         List<String> sources = parseSources(raw);
         if (sources.size() == 1) {
-            boolean highPurity = Boolean.TRUE.equals(stack.get(YsmBodyMod.HIGH_PURITY_JUICE.get()));
-            return Component.literal((highPurity ? "§d[高纯度] " : "") + sources.get(0) + "的淫水");
+            boolean isLegacyThick = Boolean.TRUE.equals(stack.get(YsmBodyMod.HIGH_PURITY_JUICE.get()));
+            return Component.literal(sources.get(0) + (isLegacyThick ? "的浓厚淫水" : "的普通淫水"));
         }
         if (sources.size() >= 2) {
             return Component.literal(String.join("与", sources) + "的混合淫水");
         }
-        return Component.literal("混合淫水");
+        if (Boolean.TRUE.equals(stack.get(YsmBodyMod.MIXED_JUICE.get()))) {
+            return Component.literal("混合淫水");
+        }
+        return Component.literal("普通淫水");
+    }
+
+    @Override
+    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+        String modelId = getModelId(stack);
+        if (!modelId.isBlank() && !"default".equals(modelId)) {
+            String owner = getOwnerName(stack);
+            String label = owner.isBlank() ? modelId : owner;
+            tooltip.add(Component.literal("§7对应角色模型: §e" + label).withStyle(ChatFormatting.GRAY));
+        }
     }
 
     @Override

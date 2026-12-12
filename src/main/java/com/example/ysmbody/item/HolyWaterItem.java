@@ -174,7 +174,7 @@ public class HolyWaterItem extends Item {
         if (highPurity) {
             lvNum *= 2;
             mins *= 2;
-            tooltip.add(Component.literal("§d[高纯度淫水炼制 · 时间与效果翻倍]"));
+            tooltip.add(Component.literal("§d[浓厚淫水炼制 · 时间与效果翻倍]"));
         }
         String lvStr = switch (lvNum) {
             case 2 -> "II";

@@ -181,6 +181,7 @@ public class ClientPacketHandler {
                 att.setHolyWaterUnlockTicks(payload.holyWaterUnlockTicks());
                 att.setLiveLewdnessPoints(payload.liveLewdnessPoints());
                 att.setStoredClimaxTicks(payload.storedClimaxTicks());
+                att.setFixedDildoPosLong(payload.fixedDildoPosLong());
             }
         });
     }

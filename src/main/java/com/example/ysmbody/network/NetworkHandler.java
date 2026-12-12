@@ -91,6 +91,7 @@ public class NetworkHandler {
             if (FMLEnvironment.dist.isClient()) ClientPayloadBridge.handleOpenLewdnessTotem(payload, ctx);
         });
         registrar.playToServer(UpdateLewdnessTotemPayload.TYPE, UpdateLewdnessTotemPayload.STREAM_CODEC, NetworkHandler::handleUpdateLewdnessTotem);
+        registrar.playToServer(LeaveFixedDildoPayload.TYPE, LeaveFixedDildoPayload.STREAM_CODEC, NetworkHandler::handleLeaveFixedDildo);
     }
 
     private static void handleUpdateLewdnessTotem(UpdateLewdnessTotemPayload payload, IPayloadContext context) {
@@ -99,6 +100,14 @@ public class NetworkHandler {
             com.example.ysmbody.item.LewdnessTotemItem.applyLewdnessLevelFromPending(sender, payload.targetLevel());
         });
     }
+
+    private static void handleLeaveFixedDildo(LeaveFixedDildoPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer sender)) return;
+            BodyLogicHandler.leaveFixedDildo(sender, true);
+        });
+    }
+
 
     private static void handleUpdateLoveJuiceCollector(UpdateLoveJuiceCollectorPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {

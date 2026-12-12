@@ -36,6 +36,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import com.example.ysmbody.network.LeaveFixedDildoPayload;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.model.SlimeModel;
 import net.minecraft.client.model.geom.ModelLayers;
@@ -176,7 +177,7 @@ public class ClientEvents {
                 net.minecraft.client.renderer.item.ItemProperties.register(
                         YsmBodyMod.LOVE_JUICE_BOTTLE.get(),
                         ResourceLocation.fromNamespaceAndPath(YsmBodyMod.MODID, "pure_juice"),
-                        (stack, level, entity, seed) -> com.example.ysmbody.item.LoveJuiceBottleItem.isPureSingleSource(stack) ? 1.0F : 0.0F
+                        (stack, level, entity, seed) -> com.example.ysmbody.item.LoveJuiceBottleItem.isMixedBottle(stack) ? 0.0F : 1.0F
                 );
             });
         }
@@ -398,6 +399,21 @@ public class ClientEvents {
             return;
         }
         PlayerBodyAttachment att = p.getData(YsmBodyMod.PLAYER_BODY);
+        if (att.isOnFixedDildo()) {
+            var inp = event.getInput();
+            if (inp.jumping) {
+                att.clearFixedDildo();
+                PacketDistributor.sendToServer(new LeaveFixedDildoPayload());
+                return;
+            }
+            inp.up = false;
+            inp.down = false;
+            inp.left = false;
+            inp.right = false;
+            inp.forwardImpulse = 0.0F;
+            inp.leftImpulse = 0.0F;
+            return;
+        }
         if (att.getPostTrainWeakTicks() > 0) {
             event.getInput().shiftKeyDown = true;
             event.getInput().jumping = false;
@@ -740,13 +756,21 @@ public class ClientEvents {
             int activeGear = 0;
             if (att.hasBody()) {
                 BodyContents worn = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
-                if (worn != null && !worn.specialSlot().isEmpty()) {
-                    if (worn.specialSlot().is(YsmBodyMod.VIBRATOR_EGG.get())) {
-                        activeGear = 2;
-                    } else if (worn.specialSlot().is(YsmBodyMod.REMOTE_VIBRATOR_EGG.get()) || worn.specialSlot().is(YsmBodyMod.VIBRATING_DILDO.get())) {
-                        RemoteEggData d = worn.specialSlot().get(YsmBodyMod.REMOTE_EGG_DATA.get());
+                if (worn != null) {
+                    if (!worn.specialSlot().isEmpty()) {
+                        if (worn.specialSlot().is(YsmBodyMod.VIBRATOR_EGG.get())) {
+                            activeGear = Math.max(activeGear, 2);
+                        } else if (worn.specialSlot().is(YsmBodyMod.REMOTE_VIBRATOR_EGG.get()) || worn.specialSlot().is(YsmBodyMod.VIBRATING_DILDO.get())) {
+                            RemoteEggData d = worn.specialSlot().get(YsmBodyMod.REMOTE_EGG_DATA.get());
+                            if (d != null && d.enabled()) {
+                                activeGear = Math.max(activeGear, d.clampedGear());
+                            }
+                        }
+                    }
+                    if (!worn.nippleSlot().isEmpty() && worn.nippleSlot().is(YsmBodyMod.VIBRATING_NIPPLE_BELL_CLAMPS.get())) {
+                        RemoteEggData d = worn.nippleSlot().get(YsmBodyMod.REMOTE_EGG_DATA.get());
                         if (d != null && d.enabled()) {
-                            activeGear = d.clampedGear();
+                            activeGear = Math.max(activeGear, d.clampedGear());
                         }
                     }
                 }
@@ -1364,6 +1388,7 @@ public class ClientEvents {
             }
         }
     }
+
 
     private static final java.util.Map<Integer, ItemStack[]> BRAINWASH_THIRD_PERSON_SAVED_HANDS = new java.util.HashMap<>();
 

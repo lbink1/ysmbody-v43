@@ -12,7 +12,8 @@ public record SyncPostTrainStatePayload(
         int lewdArousal,
         int holyWaterUnlockTicks,
         int liveLewdnessPoints,
-        int storedClimaxTicks
+        int storedClimaxTicks,
+        long fixedDildoPosLong
 ) implements CustomPacketPayload {
     public static final Type<SyncPostTrainStatePayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(YsmBodyMod.MODID, "sync_post_train_state"));
@@ -25,6 +26,7 @@ public record SyncPostTrainStatePayload(
                 buf.writeVarInt(val.holyWaterUnlockTicks());
                 buf.writeVarInt(val.liveLewdnessPoints());
                 buf.writeVarInt(val.storedClimaxTicks());
+                buf.writeLong(val.fixedDildoPosLong());
             },
             buf -> new SyncPostTrainStatePayload(
                     buf.readVarInt(),
@@ -32,7 +34,8 @@ public record SyncPostTrainStatePayload(
                     buf.readVarInt(),
                     buf.readVarInt(),
                     buf.readVarInt(),
-                    buf.readVarInt()
+                    buf.readVarInt(),
+                    buf.readLong()
             )
     );
 

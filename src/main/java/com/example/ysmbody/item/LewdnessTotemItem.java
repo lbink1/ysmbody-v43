@@ -148,7 +148,7 @@ public class LewdnessTotemItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.literal("§d§l淫乱图腾").withStyle(ChatFormatting.LIGHT_PURPLE));
-        tooltip.add(Component.literal("§7右键自身或右键玩家，自由选择淫乱等级 (Lv.0~34)"));
+        tooltip.add(Component.literal("§7右键自身或右键玩家，自由选择淫乱等级 (Lv.0~" + BodyContents.MAX_LEWDNESS_LEVEL + ")"));
         tooltip.add(Component.literal("§8无合成配方，生存模式不可得"));
     }
 }

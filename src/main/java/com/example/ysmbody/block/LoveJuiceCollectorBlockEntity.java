@@ -121,7 +121,7 @@ public class LoveJuiceCollectorBlockEntity extends BlockEntity implements MenuPr
             return "空";
         }
         if (sourceNames.size() == 1) {
-            return sourceNames.get(0) + "的淫水";
+            return sourceNames.get(0) + (this.highPurity ? "的浓厚淫水" : "的普通淫水");
         }
         return String.join("与", sourceNames) + "的混合淫水";
     }
@@ -143,6 +143,7 @@ public class LoveJuiceCollectorBlockEntity extends BlockEntity implements MenuPr
             this.sourceKeys.clear();
             this.sourceNames.clear();
             this.bottleProgress = 0;
+            this.highPurity = false;
         }
         syncToClients();
     }
@@ -198,7 +199,7 @@ public class LoveJuiceCollectorBlockEntity extends BlockEntity implements MenuPr
                     String bKey = (c != null && !c.bodyUuid().isBlank()) ? ("uuid:" + c.bodyUuid()) : "stored_body";
                     String oName = (c != null && !c.getEffectiveOverheadName().isBlank()) ? c.getEffectiveOverheadName() : "无名身体";
                     boolean level2 = podBe.getPunishmentLevel() >= 2 || podBe.getTrainingProgress() > 0.5f;
-                    boolean isHighPurity = (c != null && c.lewdnessLevel() >= 33);
+                    boolean isHighPurity = (c != null && c.lewdnessLevel() >= 24);
                     be.receiveClimaxFluid(level2 ? 2 : 1, bKey, oName, isHighPurity);
                 }
             }
@@ -226,6 +227,7 @@ public class LoveJuiceCollectorBlockEntity extends BlockEntity implements MenuPr
                     be.fluidAmount = 0;
                     be.sourceKeys.clear();
                     be.sourceNames.clear();
+                    be.highPurity = false;
                 }
                 srvLevel.playSound(null, pos, SoundEvents.BOTTLE_FILL, SoundSource.BLOCKS, 0.85F, 1.05F);
                 be.syncToClients();
@@ -245,14 +247,17 @@ public class LoveJuiceCollectorBlockEntity extends BlockEntity implements MenuPr
     }
 
     private ItemStack createBottledItem() {
-        ItemStack stack = new ItemStack(YsmBodyMod.LOVE_JUICE_BOTTLE.get());
+        boolean makeThick = this.highPurity && sourceNames.size() == 1;
+        ItemStack stack = new ItemStack(makeThick
+                ? YsmBodyMod.THICK_LOVE_JUICE_BOTTLE.get()
+                : YsmBodyMod.LOVE_JUICE_BOTTLE.get());
         if (!sourceNames.isEmpty()) {
             stack.set(YsmBodyMod.LOVE_JUICE_OWNER.get(), String.join(LoveJuiceBottleItem.MIXED_SEP, sourceNames));
         } else {
             stack.set(YsmBodyMod.LOVE_JUICE_OWNER.get(), "");
         }
-        if (this.highPurity && sourceNames.size() == 1) {
-            stack.set(YsmBodyMod.HIGH_PURITY_JUICE.get(), true);
+        if (!makeThick && sourceNames.size() != 1) {
+            stack.set(YsmBodyMod.MIXED_JUICE.get(), true);
         }
         return stack;
     }

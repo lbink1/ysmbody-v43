@@ -29,7 +29,7 @@ public class CustomHolyWaterRecipe extends CustomRecipe {
             ItemStack st = input.getItem(i);
             if (st.isEmpty()) continue;
 
-            if (st.is(YsmBodyMod.LOVE_JUICE_BOTTLE.get())) {
+            if (st.is(YsmBodyMod.LOVE_JUICE_BOTTLE.get()) || st.is(YsmBodyMod.THICK_LOVE_JUICE_BOTTLE.get())) {
                 if (!juiceBottle.isEmpty() || !LoveJuiceBottleItem.isPureSingleSource(st)) {
                     return false;
                 }
@@ -60,9 +60,10 @@ public class CustomHolyWaterRecipe extends CustomRecipe {
         boolean highPurity = false;
         for (int i = 0; i < input.size(); i++) {
             ItemStack st = input.getItem(i);
-            if (st.is(YsmBodyMod.LOVE_JUICE_BOTTLE.get())) {
+            if (st.is(YsmBodyMod.LOVE_JUICE_BOTTLE.get()) || st.is(YsmBodyMod.THICK_LOVE_JUICE_BOTTLE.get())) {
                 owner = LoveJuiceBottleItem.getOwnerName(st);
-                highPurity = Boolean.TRUE.equals(st.get(YsmBodyMod.HIGH_PURITY_JUICE.get()));
+                highPurity = st.is(YsmBodyMod.THICK_LOVE_JUICE_BOTTLE.get())
+                        || Boolean.TRUE.equals(st.get(YsmBodyMod.HIGH_PURITY_JUICE.get()));
                 break;
             }
         }

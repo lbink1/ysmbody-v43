@@ -38,7 +38,7 @@ public class LewdnessTotemScreen extends Screen {
         this.addRenderableWidget(Button.builder(Component.literal("+5"), b -> setLv(targetLevel + 5))
                 .bounds(left + 190, top + 46, 36, 20).build());
 
-        int[] presets = {0, 10, 20, 30, 34};
+        int[] presets = {0, 6, 13, 19, 25};
         int pw = 40;
         for (int i = 0; i < presets.length; i++) {
             final int pLv = presets[i];
@@ -74,7 +74,7 @@ public class LewdnessTotemScreen extends Screen {
         if (!hasTarget) {
             graphics.drawCenteredString(this.font, "§c提示: 当前目标未穿戴身体", this.width / 2, top + 24, 0xFF6666);
         } else {
-            graphics.drawCenteredString(this.font, "§7选择目标身体的淫乱等级 (Lv.0 ~ Lv.34)", this.width / 2, top + 24, 0xCCCCCC);
+            graphics.drawCenteredString(this.font, "§7选择目标身体的淫乱等级 (Lv.0 ~ Lv." + BodyContents.MAX_LEWDNESS_LEVEL + ")", this.width / 2, top + 24, 0xCCCCCC);
         }
         graphics.drawCenteredString(this.font, "§d§lLv." + targetLevel + " §7/ Lv." + BodyContents.MAX_LEWDNESS_LEVEL,
                 this.width / 2, top + 52, 0xFFFFFF);

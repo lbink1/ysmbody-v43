@@ -3,7 +3,11 @@ package com.example.ysmbody.client;
 import com.example.ysmbody.data.BodyContents;
 import com.example.ysmbody.logic.YsmBridge;
 import com.mojang.authlib.GameProfile;
+import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
@@ -182,5 +186,64 @@ public class YsmDummyRenderer {
         } catch (Throwable ignored) {
         }
         return false;
+    }
+
+    public static boolean renderYsmModelInGui(
+            GuiGraphics graphics,
+            String instanceKey,
+            String modelId,
+            String textureId,
+            int centerX,
+            int bottomY,
+            float scale,
+            float yawDeg
+    ) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || modelId == null || modelId.isBlank()) return false;
+        BodyContents dummyContents = BodyContents.createFresh(
+                modelId,
+                (textureId == null || textureId.isBlank()) ? "-" : textureId,
+                modelId,
+                ""
+        );
+
+        graphics.flush();
+        PoseStack ps = graphics.pose();
+        ps.pushPose();
+        ps.translate(centerX, bottomY, 150.0F);
+        ps.scale(scale, scale, -scale);
+        ps.mulPose(Axis.ZP.rotationDegrees(180.0F));
+        ps.mulPose(Axis.XP.rotationDegrees(-8.0F));
+        ps.mulPose(Axis.YP.rotationDegrees(yawDeg));
+
+        Lighting.setupForEntityInInventory();
+        EntityRenderDispatcher erd = mc.getEntityRenderDispatcher();
+        erd.setRenderShadow(false);
+        MultiBufferSource.BufferSource buffer = mc.renderBuffers().bufferSource();
+        boolean ok = false;
+        try {
+            ok = renderYsmModel(
+                    instanceKey,
+                    dummyContents,
+                    180.0F,
+                    0.0F,
+                    0.0F,
+                    false,
+                    "idle",
+                    false,
+                    0,
+                    0.0F,
+                    ps,
+                    buffer,
+                    15728880
+            );
+            buffer.endBatch();
+        } catch (Throwable ignored) {
+        } finally {
+            erd.setRenderShadow(true);
+            ps.popPose();
+            Lighting.setupFor3DItems();
+        }
+        return ok;
     }
 }

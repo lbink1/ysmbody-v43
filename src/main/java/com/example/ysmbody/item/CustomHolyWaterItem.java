@@ -20,7 +20,7 @@ public class CustomHolyWaterItem extends HolyWaterItem {
         String owner = getOwnerName(stack);
         int up = getUpgradeType(stack);
         boolean highPurity = Boolean.TRUE.equals(stack.get(YsmBodyMod.HIGH_PURITY_JUICE.get()));
-        String base = (highPurity ? "§d[高纯度] " : "") + (owner.isBlank() ? "圣水" : (owner + "的圣水"));
+        String base = (highPurity ? "§d[浓厚] " : "") + (owner.isBlank() ? "圣水" : (owner + "的圣水"));
         if (up == 1) {
             return Component.literal(base + " (延长)");
         } else if (up == 2) {

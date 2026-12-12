@@ -281,7 +281,7 @@ public class BodyPodBlockEntity extends BlockEntity {
             BodyContents sc = be.storedBody.get(YsmBodyMod.BODY_CONTENTS.get());
             if (sc != null) podBodyLewdLv = sc.lewdnessLevel();
         }
-        boolean lv5FastPod = podBodyLewdLv >= 6;
+        boolean lv5FastPod = podBodyLewdLv >= 4;
         be.brainwashTicks++;
         be.waveTimer++;
         if (lv5FastPod && be.wavePhase == 0 && be.brainwashTicks % 3 == 0) {

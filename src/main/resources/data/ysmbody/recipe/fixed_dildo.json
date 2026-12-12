@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " D ",
+    " S ",
+    "III"
+  ],
+  "key": {
+    "D": {
+      "item": "ysmbody:dildo"
+    },
+    "S": {
+      "item": "minecraft:slime_ball"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    }
+  },
+  "result": {
+    "id": "ysmbody:fixed_dildo",
+    "count": 1
+  }
+}

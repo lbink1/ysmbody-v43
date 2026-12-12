@@ -17,7 +17,7 @@ public class VibratingDildoItem extends DildoItem {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable("tooltip.ysmbody.vibrating_dildo_hint").withStyle(ChatFormatting.LIGHT_PURPLE));
-        tooltip.add(Component.translatable("tooltip.ysmbody.dildo_chance", getCurrentChance(stack)).withStyle(ChatFormatting.AQUA));
+        tooltip.add(Component.translatable("tooltip.ysmbody.dildo_chance", Math.min(20, getCurrentChance(stack))).withStyle(ChatFormatting.AQUA));
         RemoteEggData data = stack.get(YsmBodyMod.REMOTE_EGG_DATA.get());
         if (data != null && data.isBound()) {
             String shortId = data.linkUuid().substring(0, Math.min(6, data.linkUuid().length()));

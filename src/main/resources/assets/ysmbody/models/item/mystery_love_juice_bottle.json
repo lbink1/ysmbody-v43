@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "ysmbody:item/mystery_love_juice_bottle"
+  }
+}
