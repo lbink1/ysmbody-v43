@@ -183,6 +183,8 @@ public class YsmDummyRenderer {
                     dummy.walkAnimation.update(walkSpeed * 0.45F, 1.0F);
                 } else {
                     dummy.walkAnimation.setSpeed(0.0F);
+                    dummy.walkAnimation.update(0.0F, 1.0F);
+                    dummy.walkAnimation.setSpeed(0.0F);
                 }
                 if ("idle".equals(animToPlay) || "sneak".equals(animToPlay)) {
                     animToPlay = "";

@@ -453,7 +453,7 @@ public class YsmBodyMod {
 
     public static final DeferredHolder<EntityType<?>, EntityType<GoblinEntity>> GOBLIN_ENTITY =
             ENTITIES.register("goblin", () -> EntityType.Builder.of(GoblinEntity::new, MobCategory.MONSTER)
-                    .sized(0.6F, 1.35F)
+                    .sized(0.52F, 1.15F)
                     .clientTrackingRange(24)
                     .build("goblin"));
 

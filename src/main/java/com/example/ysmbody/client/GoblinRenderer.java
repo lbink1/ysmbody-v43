@@ -18,9 +18,12 @@ import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 
 public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
+    private static final float GOBLIN_SCALE = 0.68F;
+    private static final double HUG_BACK_DIST = 0.24;
+
     public GoblinRenderer(EntityRendererProvider.Context context) {
         super(context);
-        this.shadowRadius = 0.42F;
+        this.shadowRadius = 0.32F;
     }
 
     @Override
@@ -28,18 +31,66 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
         return false;
     }
 
+    private static BodyContents getFreeGoblinContents() {
+        return BodyContents.createFresh(
+                YsmBridge.getClientGoblinModelId(),
+                YsmBridge.getClientGoblinTextureId(),
+                "哥布林",
+                "哥布林"
+        );
+    }
+
+    private static BodyContents getHuggingGoblinContents() {
+        return BodyContents.createFresh(
+                YsmBridge.getClientGoblinHugModelId(),
+                YsmBridge.getClientGoblinHugTextureId(),
+                "哥布林",
+                "哥布林"
+        );
+    }
+
+    private static void renderStaticHuggingGoblin(
+            String instanceKey,
+            float hostYaw,
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            int packedLight
+    ) {
+        BodyContents hugContents = getHuggingGoblinContents();
+        poseStack.pushPose();
+        poseStack.scale(GOBLIN_SCALE, GOBLIN_SCALE, GOBLIN_SCALE);
+        // 保持完全静止、直立背后抱住姿态（不蹲伏/不趴下、不随宿主走路或高潮晃动），并隐藏双武器
+        YsmDummyRenderer.renderYsmModelExtended(
+                instanceKey,
+                hugContents,
+                hostYaw,
+                0.0F,
+                0.0F,
+                false,
+                "",
+                true,
+                0,
+                0.0F,
+                0.0F,
+                ItemStack.EMPTY,
+                0.0F,
+                true,
+                0.0F,
+                poseStack,
+                buffer,
+                packedLight
+        );
+        poseStack.popPose();
+    }
+
     @Override
     public void render(GoblinEntity entity, float entityYaw, float partialTick, PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
         int state = entity.getGoblinState();
-        String goblinModelId = YsmBridge.getClientGoblinModelId();
-        String goblinTexId = YsmBridge.getClientGoblinTextureId();
-        BodyContents goblinContents = BodyContents.createFresh(goblinModelId, goblinTexId, "哥布林", "哥布林");
-
         float time = entity.tickCount + partialTick;
         boolean climaxing = entity.isClimaxing();
         float shiverDeg = climaxing ? (float) (Math.cos(time * 3.4) * 5.2) : 0.0F;
 
-        // 1. 抱在空体怪或玩家屁股后面（隐藏双武器模型，与宿主 YSM 模型贴合）
+        // 1. 抱在空体怪或玩家背后（完全静止的背后直立抱姿，小体型，隐藏双武器）
         if (state == GoblinEntity.STATE_RIDING_HOLLOW
                 || state == GoblinEntity.STATE_CLINGING_PLAYER
                 || state == GoblinEntity.STATE_CONTROLLING_PLAYER) {
@@ -48,7 +99,6 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
                 return;
             }
             Minecraft mc = Minecraft.getInstance();
-            // 本地玩家第一人称下不贴脸遮挡镜头，第三人称及他人视角完整呈现紧抱效果
             if (livingHost == mc.player && mc.options.getCameraType().isFirstPerson()) {
                 return;
             }
@@ -63,40 +113,13 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
 
             float hostBodyYaw = Mth.rotLerp(partialTick, livingHost.yBodyRotO, livingHost.yBodyRot);
             double rad = Math.toRadians(hostBodyYaw);
-            // 紧贴在宿主模型屁股正后方
-            double backDist = 0.34 - (climaxing ? 0.03 : Math.sin(time * 0.42) * 0.035);
-            double offsetX = (hx - gx) + Math.sin(rad) * backDist;
-            double offsetY = (hy - gy) + (livingHost.isCrouching() ? 0.05 : 0.14);
-            double offsetZ = (hz - gz) - Math.cos(rad) * backDist;
-
-            float hostWalkSpd = livingHost.walkAnimation.speed(partialTick);
-            boolean hostMoving = hostWalkSpd > 0.02F;
+            double offsetX = (hx - gx) + Math.sin(rad) * HUG_BACK_DIST;
+            double offsetY = (hy - gy) + (livingHost.isCrouching() ? 0.14 : 0.28);
+            double offsetZ = (hz - gz) - Math.cos(rad) * HUG_BACK_DIST;
 
             poseStack.pushPose();
             poseStack.translate(offsetX, offsetY, offsetZ);
-            if (climaxing) {
-                poseStack.mulPose(Axis.YP.rotationDegrees(shiverDeg));
-            }
-            YsmDummyRenderer.renderYsmModelExtended(
-                    "goblin_cling_" + entity.getId(),
-                    goblinContents,
-                    hostBodyYaw,
-                    0.0F,
-                    12.0F,
-                    true, // 微微前倾贴紧抱住宿主腰臀
-                    hostMoving ? "walk" : "idle",
-                    false,
-                    0,
-                    hostWalkSpd,
-                    0.0F,
-                    ItemStack.EMPTY,
-                    0.0F,
-                    true, // 夺舍/抱背时隐藏原版哥布林手上的两个武器模型！
-                    partialTick,
-                    poseStack,
-                    buffer,
-                    packedLight
-            );
+            renderStaticHuggingGoblin("goblin_cling_" + entity.getId(), hostBodyYaw, poseStack, buffer, packedLight);
             poseStack.popPose();
             return;
         }
@@ -111,7 +134,7 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
         String anim = moving ? "walk" : "idle";
         float swing = entity.getAttackAnim(partialTick);
 
-        // 2. 夺舍玩家离体后的身体（攻击或逃跑）：前方渲染玩家 YSM 身体+武器，后方紧贴渲染无武器哥布林
+        // 2. 夺舍玩家离体后的身体（攻击或逃跑）：前方正常渲染玩家身体，后方渲染完全静止的小体型抱背哥布林
         if (state == GoblinEntity.STATE_POSSESSED_ATTACK || state == GoblinEntity.STATE_POSSESSED_FLEE) {
             ItemStack possessedStack = entity.getPossessedBodyStack();
             BodyContents bodyContents = possessedStack.isEmpty()
@@ -148,43 +171,21 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
             );
             poseStack.popPose();
 
-            // 后方：抱在玩家身体屁股后面的哥布林（隐藏双武器模型）
+            // 后方：紧贴在玩家背后、完全静止的小体型哥布林（不随玩家动作晃动，隐藏双武器）
             double rad = Math.toRadians(bodyYaw);
-            double backDist = 0.34 - (climaxing ? 0.03 : Math.sin(time * 0.45) * 0.035);
             poseStack.pushPose();
-            poseStack.translate(Math.sin(rad) * backDist, climaxing ? 0.05 : 0.14, -Math.cos(rad) * backDist);
-            if (climaxing) {
-                poseStack.mulPose(Axis.YP.rotationDegrees(shiverDeg));
-            }
-            YsmDummyRenderer.renderYsmModelExtended(
-                    "goblin_possessed_rider_" + entity.getId(),
-                    goblinContents,
-                    bodyYaw,
-                    0.0F,
-                    12.0F,
-                    true,
-                    anim,
-                    false,
-                    0,
-                    Math.max(walkSpd, moving ? 0.72F : 0.0F),
-                    walkPos,
-                    ItemStack.EMPTY,
-                    0.0F,
-                    true, // 隐藏哥布林手上的两个武器模型
-                    partialTick,
-                    poseStack,
-                    buffer,
-                    packedLight
-            );
+            poseStack.translate(Math.sin(rad) * HUG_BACK_DIST, climaxing ? 0.14 : 0.28, -Math.cos(rad) * HUG_BACK_DIST);
+            renderStaticHuggingGoblin("goblin_possessed_rider_" + entity.getId(), bodyYaw, poseStack, buffer, packedLight);
             poseStack.popPose();
             return;
         }
 
-        // 3. 普通自由哥布林形态（保留哥布林原生双武器模型）
+        // 3. 普通自由哥布林形态（同样缩小体型，保留哥布林原生双武器模型）
         poseStack.pushPose();
+        poseStack.scale(GOBLIN_SCALE, GOBLIN_SCALE, GOBLIN_SCALE);
         YsmDummyRenderer.renderYsmModelExtended(
                 "goblin_free_" + entity.getId(),
-                goblinContents,
+                getFreeGoblinContents(),
                 bodyYaw,
                 headYawOffset,
                 headPitch,

@@ -312,7 +312,8 @@ public class YsmBridge {
             }
 
             Object loadedObj = clientLoadedModelField != null ? clientLoadedModelField.get(cap) : null;
-            if (!targetModel.equals(currentModel) || loadedObj == null) {
+            boolean modelChanged = !targetModel.equals(currentModel) || loadedObj == null;
+            if (modelChanged) {
                 clientSetModelAndTexMethod.invoke(cap, targetModel, targetTex);
                 if (clientTickMethod != null) {
                     clientTickMethod.invoke(cap);
@@ -460,7 +461,7 @@ public class YsmBridge {
                 }
             }
 
-            if (clientTickMethod != null) {
+            if (clientTickMethod != null && (modelChanged || !freezeAnimation)) {
                 try {
                     clientTickMethod.invoke(cap);
                 } catch (Throwable ignoredTick) {
@@ -588,10 +589,27 @@ public class YsmBridge {
 
     private static volatile String clientGoblinModelId = "";
     private static volatile String clientGoblinTextureId = "-";
+    private static volatile String clientGoblinHugModelId = "";
+    private static volatile String clientGoblinHugTextureId = "-";
+
+    private static boolean isGoblinHugVariantId(String modelId) {
+        if (modelId == null) return false;
+        String low = modelId.toLowerCase(java.util.Locale.ROOT);
+        return low.contains("goblin") && (low.contains("hug") || low.contains("noweapon") || low.contains("no_weapon") || low.contains("unarmed"));
+    }
 
     public static void recordClientGoblinModel(String modelId, String texId) {
         if (modelId == null || modelId.isBlank()) return;
         String cleanTex = (texId == null || texId.isBlank()) ? "-" : texId;
+        if (isGoblinHugVariantId(modelId)) {
+            if (clientGoblinHugModelId.isEmpty() || !"-".equals(cleanTex)) {
+                clientGoblinHugModelId = modelId;
+                if (!"-".equals(cleanTex)) {
+                    clientGoblinHugTextureId = cleanTex;
+                }
+            }
+            return;
+        }
         if (clientGoblinModelId.isEmpty() || !"-".equals(cleanTex)) {
             clientGoblinModelId = modelId;
             if (!"-".equals(cleanTex)) {
@@ -609,6 +627,24 @@ public class YsmBridge {
 
     public static String getClientGoblinTextureId() {
         return clientGoblinTextureId == null || clientGoblinTextureId.isBlank() ? "-" : clientGoblinTextureId;
+    }
+
+    public static boolean hasClientGoblinHugModel() {
+        if (clientGoblinHugModelId.isEmpty()) {
+            getClientLoadedModelIds();
+        }
+        return !clientGoblinHugModelId.isEmpty();
+    }
+
+    public static String getClientGoblinHugModelId() {
+        return hasClientGoblinHugModel() ? clientGoblinHugModelId : getClientGoblinModelId();
+    }
+
+    public static String getClientGoblinHugTextureId() {
+        if (hasClientGoblinHugModel()) {
+            return (clientGoblinHugTextureId == null || clientGoblinHugTextureId.isBlank()) ? "-" : clientGoblinHugTextureId;
+        }
+        return getClientGoblinTextureId();
     }
 
     private static final class WeaponBoneHandle {

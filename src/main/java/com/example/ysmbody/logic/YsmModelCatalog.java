@@ -57,8 +57,8 @@ public class YsmModelCatalog {
         String stripped = stripModelKey(raw);
         return "goblin".equals(stripped)
                 || "_goblin".equals(stripped)
+                || low.contains("goblin")
                 || "0401_minecraft_unknown-".equals(stripped)
-                || low.contains("goblin.ysm")
                 || low.contains("0401_minecraft_unknown-.ysm")
                 || low.contains("0401_minecraft_unknown-");
     }

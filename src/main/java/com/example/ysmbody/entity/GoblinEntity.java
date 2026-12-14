@@ -99,6 +99,7 @@ public class GoblinEntity extends Monster {
         super(type, level);
         this.xpReward = 8;
         this.setCanPickUpLoot(false);
+        this.setSilent(true);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -840,27 +841,32 @@ public class GoblinEntity extends Monster {
         return !isAttachedToHost();
     }
 
+    @Override
+    public boolean isSilent() {
+        return true;
+    }
+
+    @Override
+    public void playAmbientSound() {
+        // 哥布林不发出任何叫声
+    }
+
     @Nullable
     @Override
     protected SoundEvent getAmbientSound() {
-        return SoundEvents.VEX_AMBIENT;
+        return null;
     }
 
     @Nullable
     @Override
     protected SoundEvent getHurtSound(DamageSource source) {
-        return SoundEvents.VEX_HURT;
+        return null;
     }
 
     @Nullable
     @Override
     protected SoundEvent getDeathSound() {
-        return SoundEvents.VEX_DEATH;
-    }
-
-    @Override
-    public float getVoicePitch() {
-        return 0.72F + this.random.nextFloat() * 0.16F;
+        return null;
     }
 
     @Override
