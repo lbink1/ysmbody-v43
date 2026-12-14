@@ -647,12 +647,75 @@ public class YsmBridge {
         return getClientGoblinTextureId();
     }
 
+    private static final class CubeFilterHandle {
+        final String boneName;
+        final Object bone;
+        final Field containerField;
+        final boolean isList;
+        final List<Object> originalListRef;
+        final List<Object> allCubes;
+        final List<Object> keptCubes;
+        final Object originalArray;
+        final Object keptArray;
+        boolean mutatingListInPlace = false;
+
+        CubeFilterHandle(String boneName, Object bone, Field containerField,
+                         List<Object> originalListRef, List<Object> allCubes, List<Object> keptCubes) {
+            this.boneName = boneName;
+            this.bone = bone;
+            this.containerField = containerField;
+            this.isList = true;
+            this.originalListRef = originalListRef;
+            this.allCubes = allCubes;
+            this.keptCubes = keptCubes;
+            this.originalArray = null;
+            this.keptArray = null;
+        }
+
+        CubeFilterHandle(String boneName, Object bone, Field containerField,
+                         Object originalArray, Object keptArray) {
+            this.boneName = boneName;
+            this.bone = bone;
+            this.containerField = containerField;
+            this.isList = false;
+            this.originalListRef = null;
+            this.allCubes = null;
+            this.keptCubes = null;
+            this.originalArray = originalArray;
+            this.keptArray = keptArray;
+        }
+
+        void applyHide(boolean hide) {
+            try {
+                if (isList) {
+                    if (hide) {
+                        try {
+                            originalListRef.clear();
+                            originalListRef.addAll(keptCubes);
+                            mutatingListInPlace = true;
+                        } catch (UnsupportedOperationException uoe) {
+                            mutatingListInPlace = false;
+                            containerField.set(bone, keptCubes);
+                        }
+                    } else {
+                        if (mutatingListInPlace) {
+                            originalListRef.clear();
+                            originalListRef.addAll(allCubes);
+                        } else {
+                            containerField.set(bone, originalListRef);
+                        }
+                    }
+                } else {
+                    containerField.set(bone, hide ? keptArray : originalArray);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     private static final class WeaponBoneHandle {
         final Object bone;
-        final java.util.List<Field> listFields = new ArrayList<>();
-        final java.util.List<Object> savedLists = new ArrayList<>();
-        final java.util.List<Field> arrayFields = new ArrayList<>();
-        final java.util.List<Object> savedArrays = new ArrayList<>();
+        final List<CubeFilterHandle> cubeFilters = new ArrayList<>();
         Method setHiddenMethod;
         Field hiddenField;
         boolean savedHidden = false;
@@ -676,6 +739,8 @@ public class YsmBridge {
                 || low.equals("lefthand") || low.equals("righthand") || low.equals("left_hand") || low.equals("right_hand")
                 || low.equals("leftfoot") || low.equals("rightfoot") || low.equals("left_foot") || low.equals("right_foot")
                 || low.equals("armr") || low.equals("arml") || low.equals("legr") || low.equals("legl")
+                || low.equals("arm_r") || low.equals("arm_l") || low.equals("r_arm") || low.equals("l_arm")
+                || low.equals("handr") || low.equals("handl") || low.equals("hand_r") || low.equals("hand_l")
                 || low.contains("ear") || low.contains("eye") || low.contains("mouth") || low.contains("nose")
                 || low.contains("hair") || low.contains("brow") || low.contains("tail")
                 || low.contains("forearm") || low.contains("upperarm") || low.contains("shoulder")
@@ -707,7 +772,8 @@ public class YsmBridge {
         if (rawName == null) return false;
         String low = rawName.trim().toLowerCase(java.util.Locale.ROOT);
         return low.contains("arm") || low.contains("hand") || low.contains("wrist")
-                || low.contains("手") || low.contains("臂");
+                || low.contains("elbow") || low.contains("forearm") || low.contains("sleeve")
+                || low.contains("手") || low.contains("臂") || low.contains("腕") || low.contains("袖");
     }
 
     private static String extractBoneName(Object bone) {
@@ -758,7 +824,154 @@ public class YsmBridge {
         return children;
     }
 
-    private static WeaponBoneHandle buildBoneHandle(Object bone) {
+    private static boolean extractVertexPoint(Object vertex, float[] outXyz) {
+        if (vertex == null) return false;
+        try {
+            for (Class<?> c = vertex.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    f.setAccessible(true);
+                    Object val = f.get(vertex);
+                    if (val instanceof org.joml.Vector3f v3f) {
+                        outXyz[0] = v3f.x;
+                        outXyz[1] = v3f.y;
+                        outXyz[2] = v3f.z;
+                        return true;
+                    } else if (val instanceof net.minecraft.world.phys.Vec3 v3d) {
+                        outXyz[0] = (float) v3d.x;
+                        outXyz[1] = (float) v3d.y;
+                        outXyz[2] = (float) v3d.z;
+                        return true;
+                    }
+                }
+            }
+            // Fallback: 3 consecutive float fields (x, y, z) on vertex object
+            float[] floats = new float[3];
+            int count = 0;
+            for (Class<?> c = vertex.getClass(); c != null && c != Object.class && count < 3; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    if (f.getType() == float.class) {
+                        f.setAccessible(true);
+                        floats[count++] = f.getFloat(vertex);
+                        if (count == 3) break;
+                    }
+                }
+            }
+            if (count == 3) {
+                outXyz[0] = floats[0];
+                outXyz[1] = floats[1];
+                outXyz[2] = floats[2];
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /**
+     * 通过反射读取任意 YSM/GeckoLib/Bedrock Cube 的 3D 顶点包围盒: [minX, minY, minZ, maxX, maxY, maxZ]
+     */
+    private static float[] extractCubeBounds(Object cube) {
+        if (cube == null) return null;
+        if (cube instanceof String || cube instanceof Number || cube instanceof Boolean) return null;
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+        int vertexCount = 0;
+        float[] tmp = new float[3];
+
+        try {
+            for (Class<?> c = cube.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    f.setAccessible(true);
+                    Object qContainer = f.get(cube);
+                    List<Object> quads = toElementList(qContainer, 1, 12);
+                    if (quads == null) continue;
+
+                    for (Object quad : quads) {
+                        if (quad == null) continue;
+                        for (Class<?> qc = quad.getClass(); qc != null && qc != Object.class; qc = qc.getSuperclass()) {
+                            for (Field qf : qc.getDeclaredFields()) {
+                                if (java.lang.reflect.Modifier.isStatic(qf.getModifiers())) continue;
+                                qf.setAccessible(true);
+                                Object vContainer = qf.get(quad);
+                                List<Object> verts = toElementList(vContainer, 3, 6);
+                                if (verts == null) continue;
+                                for (Object vert : verts) {
+                                    if (extractVertexPoint(vert, tmp)) {
+                                        if (Float.isFinite(tmp[0]) && Float.isFinite(tmp[1]) && Float.isFinite(tmp[2])) {
+                                            if (tmp[0] < minX) minX = tmp[0];
+                                            if (tmp[1] < minY) minY = tmp[1];
+                                            if (tmp[2] < minZ) minZ = tmp[2];
+                                            if (tmp[0] > maxX) maxX = tmp[0];
+                                            if (tmp[1] > maxY) maxY = tmp[1];
+                                            if (tmp[2] > maxZ) maxZ = tmp[2];
+                                            vertexCount++;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        if (vertexCount >= 4) {
+            return new float[]{minX, minY, minZ, maxX, maxY, maxZ};
+        }
+        return null;
+    }
+
+    private static List<Object> toElementList(Object container, int minSize, int maxSize) {
+        if (container == null) return null;
+        if (container instanceof List<?> list) {
+            if (list.size() < minSize || list.size() > maxSize) return null;
+            List<Object> out = new ArrayList<>(list.size());
+            out.addAll(list);
+            return out;
+        }
+        if (container.getClass().isArray() && !container.getClass().getComponentType().isPrimitive()) {
+            Object[] arr = (Object[]) container;
+            if (arr.length < minSize || arr.length > maxSize) return null;
+            List<Object> out = new ArrayList<>(arr.length);
+            Collections.addAll(out, arr);
+            return out;
+        }
+        return null;
+    }
+
+    private static List<Field> findCubeContainerFields(Object bone) {
+        List<Field> fields = new ArrayList<>();
+        if (bone == null) return fields;
+        Class<?> boneCls = bone.getClass();
+        try {
+            for (Class<?> c = boneCls; c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    f.setAccessible(true);
+                    Object val = f.get(bone);
+                    if (val instanceof List<?> list && !list.isEmpty()) {
+                        Object first = list.get(0);
+                        if (first != null && !boneCls.isInstance(first) && extractCubeBounds(first) != null) {
+                            fields.add(f);
+                        }
+                    } else if (val != null && val.getClass().isArray() && !val.getClass().getComponentType().isPrimitive()) {
+                        Object[] arr = (Object[]) val;
+                        if (arr.length > 0 && arr[0] != null && !boneCls.isInstance(arr[0]) && extractCubeBounds(arr[0]) != null) {
+                            fields.add(f);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return fields;
+    }
+
+    private static WeaponBoneHandle buildFullBoneHideHandle(String boneName, Object bone) {
         WeaponBoneHandle h = new WeaponBoneHandle(bone);
         Class<?> boneCls = bone.getClass();
         try {
@@ -779,21 +992,156 @@ public class YsmBridge {
                     if (f.getType() == boolean.class && (fn.equals("hidden") || fn.equals("ishidden") || fn.equals("dontrender"))) {
                         h.hiddenField = f;
                     }
-                    Object val = f.get(bone);
-                    if (val instanceof List<?> list && !list.isEmpty()) {
-                        Object first = list.get(0);
-                        if (first != null && !boneCls.isInstance(first)
-                                && first.getClass().getName().startsWith("com.elfmcys.yesstevemodel.")) {
-                            h.listFields.add(f);
-                            h.savedLists.add(val);
+                }
+            }
+            for (Field f : findCubeContainerFields(bone)) {
+                Object val = f.get(bone);
+                if (val instanceof List<?> rawList) {
+                    @SuppressWarnings("unchecked")
+                    List<Object> listRef = (List<Object>) rawList;
+                    h.cubeFilters.add(new CubeFilterHandle(boneName, bone, f, listRef, new ArrayList<>(listRef), Collections.emptyList()));
+                } else if (val != null && val.getClass().isArray()) {
+                    Object emptyArr = java.lang.reflect.Array.newInstance(val.getClass().getComponentType(), 0);
+                    h.cubeFilters.add(new CubeFilterHandle(boneName, bone, f, val, emptyArr));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return h;
+    }
+
+    /**
+     * 在手臂/手部骨骼内部执行方块（Cube）级过滤：
+     * 找出作为手臂主体的方块，自动剔除向前/向后突出或伸出手外侧的武器方块，保留手臂与袖子本身。
+     */
+    private static WeaponBoneHandle buildArmCubeFilterHandle(String boneName, Object bone, Set<Integer> manualHideIndices, StringBuilder debugOut) {
+        WeaponBoneHandle h = new WeaponBoneHandle(bone);
+        try {
+            for (Field f : findCubeContainerFields(bone)) {
+                Object val = f.get(bone);
+                List<Object> allCubes;
+                boolean isList = val instanceof List<?>;
+                if (isList) {
+                    @SuppressWarnings("unchecked")
+                    List<Object> listRef = (List<Object>) val;
+                    allCubes = new ArrayList<>(listRef);
+                } else if (val != null && val.getClass().isArray()) {
+                    Object[] arr = (Object[]) val;
+                    allCubes = new ArrayList<>(arr.length);
+                    Collections.addAll(allCubes, arr);
+                } else {
+                    continue;
+                }
+
+                if (allCubes.size() <= 1 && (manualHideIndices == null || manualHideIndices.isEmpty())) {
+                    if (debugOut != null && allCubes.size() == 1) {
+                        float[] b = extractCubeBounds(allCubes.get(0));
+                        if (b != null) {
+                            debugOut.append(String.format("  [0] x[%.2f..%.2f] y[%.2f..%.2f] z[%.2f..%.2f] [KEPT-ONLY]\n",
+                                    b[0], b[3], b[1], b[4], b[2], b[5]));
                         }
-                    } else if (val != null && val.getClass().isArray() && !val.getClass().getComponentType().isPrimitive()) {
-                        Object[] arr = (Object[]) val;
-                        if (arr.length > 0 && arr[0] != null && !boneCls.isInstance(arr[0])
-                                && arr[0].getClass().getName().startsWith("com.elfmcys.yesstevemodel.")) {
-                            h.arrayFields.add(f);
-                            h.savedArrays.add(val);
+                    }
+                    continue;
+                }
+
+                List<float[]> boundsList = new ArrayList<>(allCubes.size());
+                for (Object cube : allCubes) {
+                    boundsList.add(extractCubeBounds(cube));
+                }
+
+                Set<Integer> hiddenSet = new java.util.HashSet<>();
+                if (manualHideIndices != null && !manualHideIndices.isEmpty()) {
+                    hiddenSet.addAll(manualHideIndices);
+                } else {
+                    // 1. 选出最像手臂主体的核心方块（紧凑、偏竖直、Z 轴居中且靠近肩部/枢轴）
+                    int armIdx = -1;
+                    float bestScore = Float.NEGATIVE_INFINITY;
+                    for (int i = 0; i < boundsList.size(); i++) {
+                        float[] b = boundsList.get(i);
+                        if (b == null) continue;
+                        float dx = Math.max(1e-4F, b[3] - b[0]);
+                        float dy = Math.max(1e-4F, b[4] - b[1]);
+                        float dz = Math.max(1e-4F, b[5] - b[2]);
+                        float cx = (b[0] + b[3]) * 0.5F;
+                        float cz = (b[2] + b[5]) * 0.5F;
+                        float xzMax = Math.max(dx, dz);
+                        float xzMin = Math.min(dx, dz);
+                        float xzRatio = xzMax / xzMin;
+
+                        float score = 0.0F;
+                        // 手臂主体在 Y 轴方向通常高于或接近 X/Z，且 X/Z 截面近似方形
+                        if (dy >= xzMax * 0.75F) score += 20.0F;
+                        if (xzRatio <= 1.85F) score += 15.0F;
+                        else score -= xzRatio * 6.0F;
+                        // 越靠近 Z=0 中心轴、越靠近上方（大 maxY）越可能是手臂而不是手上伸出的武器
+                        score -= Math.abs(cz) * 4.0F;
+                        score -= Math.abs(cx) * 0.8F;
+                        score += b[4] * 1.2F;
+                        score += Math.min(dx * dy * dz, 1000.0F) * 0.01F;
+                        if (score > bestScore) {
+                            bestScore = score;
+                            armIdx = i;
                         }
+                    }
+
+                    if (armIdx >= 0 && boundsList.get(armIdx) != null) {
+                        float[] a = boundsList.get(armIdx);
+                        float aDx = Math.max(1e-4F, a[3] - a[0]);
+                        float aDy = Math.max(1e-4F, a[4] - a[1]);
+                        float aDz = Math.max(1e-4F, a[5] - a[2]);
+                        float armThick = Math.max(aDx, aDz);
+                        float zMargin = armThick * 0.45F;
+                        float xMargin = armThick * 0.80F;
+                        float yBelowMargin = Math.max(aDy * 0.25F, armThick * 0.65F);
+
+                        for (int i = 0; i < boundsList.size(); i++) {
+                            if (i == armIdx) continue;
+                            float[] b = boundsList.get(i);
+                            if (b == null) continue;
+                            float cDx = Math.max(1e-4F, b[3] - b[0]);
+                            float cDy = Math.max(1e-4F, b[4] - b[1]);
+                            float cDz = Math.max(1e-4F, b[5] - b[2]);
+
+                            boolean protrudesZ = (b[2] < a[2] - zMargin) || (b[5] > a[5] + zMargin);
+                            boolean elongatedZ = (cDz > armThick * 1.40F) && (cDz > cDy * 1.10F);
+                            boolean hangsBelowHand = (b[1] < a[1] - yBelowMargin);
+                            boolean protrudesX = (b[0] < a[0] - xMargin) || (b[3] > a[3] + xMargin);
+
+                            if (protrudesZ || elongatedZ || hangsBelowHand || protrudesX) {
+                                hiddenSet.add(i);
+                            }
+                        }
+                    }
+                }
+
+                List<Object> kept = new ArrayList<>(allCubes.size());
+                for (int i = 0; i < allCubes.size(); i++) {
+                    boolean hideThis = hiddenSet.contains(i);
+                    if (!hideThis) {
+                        kept.add(allCubes.get(i));
+                    }
+                    if (debugOut != null) {
+                        float[] b = boundsList.get(i);
+                        if (b != null) {
+                            debugOut.append(String.format("  [%d] x[%.2f..%.2f] y[%.2f..%.2f] z[%.2f..%.2f] sz(%.2fx%.2fx%.2f) %s\n",
+                                    i, b[0], b[3], b[1], b[4], b[2], b[5],
+                                    b[3] - b[0], b[4] - b[1], b[5] - b[2],
+                                    hideThis ? "[HIDDEN]" : "[KEPT]"));
+                        }
+                    }
+                }
+
+                if (!hiddenSet.isEmpty()) {
+                    if (isList) {
+                        @SuppressWarnings("unchecked")
+                        List<Object> listRef = (List<Object>) val;
+                        h.cubeFilters.add(new CubeFilterHandle(boneName, bone, f, listRef, allCubes, kept));
+                    } else {
+                        Object keptArr = java.lang.reflect.Array.newInstance(val.getClass().getComponentType(), kept.size());
+                        for (int k = 0; k < kept.size(); k++) {
+                            java.lang.reflect.Array.set(keptArr, k, kept.get(k));
+                        }
+                        h.cubeFilters.add(new CubeFilterHandle(boneName, bone, f, val, keptArr));
                     }
                 }
             }
@@ -802,8 +1150,47 @@ public class YsmBridge {
         return h;
     }
 
+    /**
+     * 读取可选的手动覆写文件 config/ysmbody_goblin_hide.txt
+     * 格式每行一条：
+     *   BoneName              -> 隐藏整个骨骼
+     *   BoneName:0,1,3,4      -> 仅隐藏该骨骼内指定编号的方块
+     */
+    private static Map<String, Set<Integer>> loadManualGoblinHideRules() {
+        Map<String, Set<Integer>> rules = new LinkedHashMap<>();
+        try {
+            Path cfg = FMLPaths.CONFIGDIR.get().resolve("ysmbody_goblin_hide.txt");
+            if (!Files.isRegularFile(cfg)) return rules;
+            for (String rawLine : Files.readAllLines(cfg)) {
+                String line = rawLine.trim();
+                if (line.isEmpty() || line.startsWith("#")) continue;
+                int colon = line.indexOf(':');
+                if (colon < 0) {
+                    rules.put(line.toLowerCase(java.util.Locale.ROOT), Collections.emptySet());
+                } else {
+                    String bName = line.substring(0, colon).trim().toLowerCase(java.util.Locale.ROOT);
+                    String idxPart = line.substring(colon + 1).trim();
+                    Set<Integer> idxSet = new java.util.HashSet<>();
+                    for (String tok : idxPart.split("[,\\s]+")) {
+                        if (!tok.isEmpty()) {
+                            try {
+                                idxSet.add(Integer.parseInt(tok));
+                            } catch (NumberFormatException ignored) {
+                            }
+                        }
+                    }
+                    if (!bName.isEmpty() && !idxSet.isEmpty()) {
+                        rules.put(bName, idxSet);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return rules;
+    }
+
     private static void collectBoneSubtree(Object rootBone, java.util.IdentityHashMap<Object, Boolean> outSet, int depth) {
-        if (rootBone == null || depth > 8 || outSet.containsKey(rootBone)) return;
+        if (rootBone == null || depth > 10 || outSet.containsKey(rootBone)) return;
         outSet.put(rootBone, Boolean.TRUE);
         for (Object child : extractChildBones(rootBone)) {
             collectBoneSubtree(child, outSet, depth + 1);
@@ -812,20 +1199,23 @@ public class YsmBridge {
 
     private static void scanForBoneNodes(Object obj, int depth, java.util.IdentityHashMap<Object, Boolean> visited,
                                          Map<String, Object> namedBones) {
-        if (obj == null || depth > 5 || visited.containsKey(obj)) return;
+        if (obj == null || depth > 10 || visited.containsKey(obj)) return;
         Class<?> cls = obj.getClass();
         String clsName = cls.getName();
-        if (cls.isPrimitive() || clsName.startsWith("java.lang.") || clsName.startsWith("net.minecraft.")) {
+        if (cls.isPrimitive() || clsName.startsWith("java.lang.") || clsName.startsWith("net.minecraft.")
+                || clsName.startsWith("org.joml.")) {
             return;
         }
         visited.put(obj, Boolean.TRUE);
 
         if (obj instanceof Map<?, ?> map) {
-            if (map.size() <= 400) {
+            if (map.size() <= 2000) {
                 for (Map.Entry<?, ?> e : map.entrySet()) {
                     if (e.getKey() instanceof String k && e.getValue() != null
-                            && e.getValue().getClass().getName().startsWith("com.elfmcys.yesstevemodel.")) {
-                        namedBones.putIfAbsent(k, e.getValue());
+                            && !(e.getValue() instanceof String) && !(e.getValue() instanceof Number)) {
+                        if (!findCubeContainerFields(e.getValue()).isEmpty() || !extractChildBones(e.getValue()).isEmpty()) {
+                            namedBones.putIfAbsent(k, e.getValue());
+                        }
                     }
                     scanForBoneNodes(e.getValue(), depth + 1, visited, namedBones);
                 }
@@ -833,7 +1223,7 @@ public class YsmBridge {
             return;
         }
         if (obj instanceof java.util.Collection<?> col) {
-            if (col.size() <= 400) {
+            if (col.size() <= 2000) {
                 for (Object item : col) {
                     scanForBoneNodes(item, depth + 1, visited, namedBones);
                 }
@@ -843,7 +1233,7 @@ public class YsmBridge {
         if (cls.isArray()) {
             if (!cls.getComponentType().isPrimitive()) {
                 Object[] arr = (Object[]) obj;
-                if (arr.length <= 400) {
+                if (arr.length <= 2000) {
                     for (Object item : arr) {
                         scanForBoneNodes(item, depth + 1, visited, namedBones);
                     }
@@ -851,12 +1241,10 @@ public class YsmBridge {
             }
             return;
         }
-        if (!clsName.startsWith("com.elfmcys.yesstevemodel.")) {
-            return;
-        }
 
         String maybeName = extractBoneName(obj);
-        if (maybeName != null && !maybeName.isBlank()) {
+        if (maybeName != null && !maybeName.isBlank()
+                && (!findCubeContainerFields(obj).isEmpty() || !extractChildBones(obj).isEmpty())) {
             namedBones.putIfAbsent(maybeName, obj);
         }
 
@@ -882,45 +1270,92 @@ public class YsmBridge {
 
         Map<String, Object> namedBones = new LinkedHashMap<>();
         scanForBoneNodes(loadedModel, 0, new java.util.IdentityHashMap<>(), namedBones);
+        Map<String, Set<Integer>> manualRules = loadManualGoblinHideRules();
 
-        java.util.IdentityHashMap<Object, Boolean> matchedBones = new java.util.IdentityHashMap<>();
-        List<String> matchedNames = new ArrayList<>();
+        List<WeaponBoneHandle> handles = new ArrayList<>();
+        java.util.IdentityHashMap<Object, Boolean> fullyHiddenBones = new java.util.IdentityHashMap<>();
+        List<String> summaryLogs = new ArrayList<>();
+        StringBuilder cubeDump = new StringBuilder();
 
-        // Tier 1: Match weapon keywords directly
-        for (Map.Entry<String, Object> e : namedBones.entrySet()) {
-            if (isWeaponBoneName(e.getKey())) {
-                collectBoneSubtree(e.getValue(), matchedBones, 0);
-                matchedNames.add(e.getKey());
+        if (!manualRules.isEmpty()) {
+            for (Map.Entry<String, Object> e : namedBones.entrySet()) {
+                String low = e.getKey().trim().toLowerCase(java.util.Locale.ROOT);
+                if (!manualRules.containsKey(low)) continue;
+                Set<Integer> idxs = manualRules.get(low);
+                if (idxs.isEmpty()) {
+                    collectBoneSubtree(e.getValue(), fullyHiddenBones, 0);
+                    summaryLogs.add(e.getKey() + "(FULL)");
+                } else {
+                    cubeDump.append("Bone '").append(e.getKey()).append("' (manual):\n");
+                    WeaponBoneHandle ch = buildArmCubeFilterHandle(e.getKey(), e.getValue(), idxs, cubeDump);
+                    if (!ch.cubeFilters.isEmpty()) {
+                        handles.add(ch);
+                        summaryLogs.add(e.getKey() + idxs);
+                    }
+                }
             }
-        }
+        } else {
+            // Tier 1: Explicit weapon bones (if any)
+            for (Map.Entry<String, Object> e : namedBones.entrySet()) {
+                if (isWeaponBoneName(e.getKey())) {
+                    collectBoneSubtree(e.getValue(), fullyHiddenBones, 0);
+                    summaryLogs.add(e.getKey() + "(BONE)");
+                }
+            }
 
-        // Tier 2: Fallback - any non-anatomy extra child bone mounted under arm/hand bones
-        if (matchedBones.isEmpty()) {
+            // Tier 2: Non-core child bones under arm/hand bones
             for (Map.Entry<String, Object> e : namedBones.entrySet()) {
                 if (isArmOrHandBoneName(e.getKey())) {
                     for (Object child : extractChildBones(e.getValue())) {
                         String cn = extractBoneName(child);
                         if (cn != null && !isCoreBodyBoneName(cn.trim().toLowerCase(java.util.Locale.ROOT))) {
-                            collectBoneSubtree(child, matchedBones, 0);
-                            matchedNames.add(cn);
+                            collectBoneSubtree(child, fullyHiddenBones, 0);
+                            summaryLogs.add(cn + "(CHILD)");
                         }
                     }
                 }
             }
+
+            // Tier 3: Cube-level weapon filtering inside arm/hand bones (for weapons baked directly into arm bones!)
+            boolean foundAnyArmBone = false;
+            for (Map.Entry<String, Object> e : namedBones.entrySet()) {
+                if (fullyHiddenBones.containsKey(e.getValue())) continue;
+                if (isArmOrHandBoneName(e.getKey())) {
+                    foundAnyArmBone = true;
+                    cubeDump.append("Bone '").append(e.getKey()).append("':\n");
+                    WeaponBoneHandle ch = buildArmCubeFilterHandle(e.getKey(), e.getValue(), null, cubeDump);
+                    if (!ch.cubeFilters.isEmpty()) {
+                        handles.add(ch);
+                        summaryLogs.add(e.getKey() + "(CUBES)");
+                    }
+                }
+            }
+
+            // Fallback dump: if no arm bone names matched (e.g. generic bone1/bone2), log all multi-cube bones
+            if (!foundAnyArmBone) {
+                for (Map.Entry<String, Object> e : namedBones.entrySet()) {
+                    if (fullyHiddenBones.containsKey(e.getValue())) continue;
+                    cubeDump.append("Bone '").append(e.getKey()).append("':\n");
+                    buildArmCubeFilterHandle(e.getKey(), e.getValue(), Collections.emptySet(), cubeDump);
+                }
+            }
         }
 
-        List<WeaponBoneHandle> handles = new ArrayList<>();
-        for (Object b : matchedBones.keySet()) {
-            WeaponBoneHandle h = buildBoneHandle(b);
-            if (!h.listFields.isEmpty() || !h.arrayFields.isEmpty() || h.setHiddenMethod != null || h.hiddenField != null) {
+        for (Object b : fullyHiddenBones.keySet()) {
+            String bn = extractBoneName(b);
+            WeaponBoneHandle h = buildFullBoneHideHandle(bn == null ? "?" : bn, b);
+            if (!h.cubeFilters.isEmpty() || h.setHiddenMethod != null || h.hiddenField != null) {
                 handles.add(h);
             }
         }
 
         if (!loggedGoblinBonesOnce && !namedBones.isEmpty()) {
             loggedGoblinBonesOnce = true;
-            LOGGER.info("[YsmBody] Goblin YSM bones discovered ({}): {} | weapon-hidden matched ({}): {}",
-                    namedBones.size(), namedBones.keySet(), matchedNames.size(), matchedNames);
+            LOGGER.info("[YsmBody] Goblin YSM bones discovered ({}): {} | weapon-hidden ({}): {}",
+                    namedBones.size(), namedBones.keySet(), summaryLogs.size(), summaryLogs);
+            if (!cubeDump.isEmpty()) {
+                LOGGER.info("[YsmBody] Goblin cube layout:\n{}", cubeDump);
+            }
         }
 
         GOBLIN_WEAPON_CACHE.put(loadedModel, handles);
@@ -956,24 +1391,8 @@ public class YsmBridge {
                     } catch (Throwable ignored) {
                     }
                 }
-                for (int i = 0; i < h.listFields.size(); i++) {
-                    try {
-                        Field lf = h.listFields.get(i);
-                        lf.set(h.bone, hide ? Collections.emptyList() : h.savedLists.get(i));
-                    } catch (Throwable ignored) {
-                    }
-                }
-                for (int i = 0; i < h.arrayFields.size(); i++) {
-                    try {
-                        Field af = h.arrayFields.get(i);
-                        if (hide) {
-                            Object emptyArr = java.lang.reflect.Array.newInstance(af.getType().getComponentType(), 0);
-                            af.set(h.bone, emptyArr);
-                        } else {
-                            af.set(h.bone, h.savedArrays.get(i));
-                        }
-                    } catch (Throwable ignored) {
-                    }
+                for (CubeFilterHandle cf : h.cubeFilters) {
+                    cf.applyHide(hide);
                 }
             }
         } catch (Throwable ignored) {
