@@ -1,22 +1,26 @@
 package com.example.ysmbody.client;
 
+import com.example.ysmbody.YsmBodyMod;
 import com.example.ysmbody.data.BodyContents;
+import com.example.ysmbody.entity.PodSeatEntity;
 import com.example.ysmbody.logic.YsmBridge;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Method;
 import java.util.HashMap;
@@ -24,7 +28,36 @@ import java.util.Map;
 import java.util.UUID;
 
 public class YsmDummyRenderer {
-    private static final Map<String, RemotePlayer> DUMMY_PLAYERS = new HashMap<>();
+    private static final class DummyYsmPlayer extends RemotePlayer {
+        boolean forceSitting = false;
+        @Nullable
+        Entity fakeVehicle = null;
+        int frozenInitTicks = 0;
+
+        DummyYsmPlayer(ClientLevel level, GameProfile profile) {
+            super(level, profile);
+        }
+
+        @Override
+        public boolean shouldShowName() {
+            return false;
+        }
+
+        @Override
+        public boolean isPassenger() {
+            return this.forceSitting || super.isPassenger();
+        }
+
+        @Nullable
+        @Override
+        public Entity getVehicle() {
+            return this.forceSitting ? this.fakeVehicle : super.getVehicle();
+        }
+    }
+
+    private static final Map<String, DummyYsmPlayer> DUMMY_PLAYERS = new HashMap<>();
+    private static PodSeatEntity cachedFakeSeat = null;
+    private static ClientLevel cachedFakeSeatLevel = null;
     private static int nextDummyEntityId = -20000;
     private static Method getYsmRendererMethod;
     private static Method renderYsmPlayerMethod;
@@ -43,6 +76,15 @@ public class YsmDummyRenderer {
             );
         } catch (Throwable ignored) {
         }
+    }
+
+    private static PodSeatEntity getOrCreateFakeSeat(ClientLevel level) {
+        if (cachedFakeSeat == null || cachedFakeSeatLevel != level) {
+            cachedFakeSeat = new PodSeatEntity(YsmBodyMod.POD_SEAT_ENTITY.get(), level);
+            cachedFakeSeat.setId(-19999);
+            cachedFakeSeatLevel = level;
+        }
+        return cachedFakeSeat;
     }
 
     public static boolean renderYsmModel(
@@ -117,15 +159,10 @@ public class YsmDummyRenderer {
                 DUMMY_PLAYERS.clear();
             }
             String fullKey = instanceKey + "|" + contents.modelId() + "|" + contents.textureId();
-            RemotePlayer dummy = DUMMY_PLAYERS.get(fullKey);
+            DummyYsmPlayer dummy = DUMMY_PLAYERS.get(fullKey);
             if (dummy == null || dummy.level() != mc.level) {
                 GameProfile gp = new GameProfile(UUID.nameUUIDFromBytes(fullKey.getBytes()), "");
-                dummy = new RemotePlayer((ClientLevel) mc.level, gp) {
-                    @Override
-                    public boolean shouldShowName() {
-                        return false;
-                    }
-                };
+                dummy = new DummyYsmPlayer((ClientLevel) mc.level, gp);
                 dummy.setId(nextDummyEntityId--);
                 DUMMY_PLAYERS.put(fullKey, dummy);
             }
@@ -140,11 +177,27 @@ public class YsmDummyRenderer {
             dummy.attackAnim = attackSwing;
             dummy.oAttackAnim = attackSwing;
             dummy.swinging = attackSwing > 0.01F;
+            dummy.forceSitting = false;
+            dummy.fakeVehicle = null;
 
             // Map standard YSM action names to entity pose/motion states so they evaluate properly!
             String animToPlay = extraAnim == null ? "" : extraAnim;
             boolean isCrouch = crouching || "sneak".equals(animToPlay);
-            if ("swim".equals(animToPlay)) {
+            if ("sit".equals(animToPlay) || "ride".equals(animToPlay)) {
+                dummy.setPose(Pose.STANDING);
+                dummy.setSwimming(false);
+                dummy.setSprinting(false);
+                dummy.forceSitting = true;
+                PodSeatEntity seat = getOrCreateFakeSeat((ClientLevel) mc.level);
+                seat.setYRot(yaw);
+                seat.yRotO = yaw;
+                dummy.fakeVehicle = seat;
+                dummy.walkAnimation.setSpeed(0.0F);
+                dummy.walkAnimation.update(0.0F, 1.0F);
+                dummy.walkAnimation.setSpeed(0.0F);
+                isCrouch = false;
+                animToPlay = "";
+            } else if ("swim".equals(animToPlay)) {
                 dummy.setPose(Pose.SWIMMING);
                 dummy.setSwimming(true);
                 animToPlay = "";
@@ -192,10 +245,18 @@ public class YsmDummyRenderer {
             }
             dummy.setShiftKeyDown(isCrouch);
 
-            // Freeze at the exact captured frame tick!
+            // Freeze at the exact captured frame tick (allow 4 init ticks so YSM sit/ride controller snaps into sitting pose, then freeze solid)
+            boolean settlingFrozenPose = false;
             if (freezeAnimation) {
-                dummy.tickCount = Math.max(0, frozenFrameTick);
+                if (dummy.forceSitting && dummy.frozenInitTicks < 4) {
+                    dummy.frozenInitTicks++;
+                    dummy.tickCount = dummy.frozenInitTicks;
+                    settlingFrozenPose = true;
+                } else {
+                    dummy.tickCount = Math.max(0, frozenFrameTick);
+                }
             } else {
+                dummy.frozenInitTicks = 0;
                 dummy.tickCount = mc.player != null ? mc.player.tickCount : 0;
             }
 
@@ -211,7 +272,8 @@ public class YsmDummyRenderer {
             if (YsmBridge.isDefaultModelRefMissing()) {
                 YsmBridge.ensureDefaultModelRef(dummy);
             }
-            boolean loadedNonDefault = YsmBridge.updateClientPlayerYsm(dummy, contents.modelId(), contents.textureId(), animToPlay, freezeAnimation ? 0.0F : partialTick, freezeAnimation);
+            boolean effectiveFreeze = freezeAnimation && !settlingFrozenPose;
+            boolean loadedNonDefault = YsmBridge.updateClientPlayerYsm(dummy, contents.modelId(), contents.textureId(), animToPlay, effectiveFreeze ? 0.0F : partialTick, effectiveFreeze);
 
             Object renderer = getYsmRendererMethod.invoke(null);
             if (renderer != null) {
@@ -219,7 +281,7 @@ public class YsmDummyRenderer {
                     YsmBridge.setGoblinWeaponBonesHidden(dummy, true);
                 }
                 try {
-                    renderYsmPlayerMethod.invoke(renderer, dummy, yaw, freezeAnimation ? 0.0F : partialTick, poseStack, buffer, packedLight);
+                    renderYsmPlayerMethod.invoke(renderer, dummy, yaw, effectiveFreeze ? 0.0F : partialTick, poseStack, buffer, packedLight);
                 } finally {
                     if (hideGoblinWeapons) {
                         YsmBridge.setGoblinWeaponBonesHidden(dummy, false);

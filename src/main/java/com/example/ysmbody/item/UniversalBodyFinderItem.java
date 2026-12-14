@@ -100,6 +100,7 @@ public class UniversalBodyFinderItem extends Item {
             // 2. 合并来自未加载区块/维度（例如末地、下界、主世界远处）的持久化记录
             for (WildBodySavedData.WildBodyEntry entry : wildData.getAllEntries()) {
                 if (seenUuids.contains(entry.entityUuid())) continue;
+                if ("G".equals(entry.kind())) continue;
                 ItemStack bs = entry.bodyStack();
                 if (bs == null || bs.isEmpty() || !bs.is(YsmBodyMod.BODY_SHELL.get())) {
                     wildData.removeEntity(entry.entityUuid());

@@ -1078,6 +1078,23 @@ public class BodyLogicHandler {
                         int frame = stand.getPersistentData().getInt("YsmStandFrame");
                         syncArmorStandToClients(stand, st, anim, frame);
                     }
+                } else if (entity instanceof GoblinEntity goblin && goblin.isAlive() && !goblin.getPossessedBodyStack().isEmpty()) {
+                    ItemStack st = goblin.getPossessedBodyStack().copy();
+                    if (updateEggInItemStack(st, targetUuid, updatedData)) {
+                        goblin.setPossessedBodyStack(st);
+                        goblin.onRemoteToyUpdated(updatedData);
+                        if (!updatedData.enabled()) {
+                            ClientboundStopSoundPacket stopPlayers = new ClientboundStopSoundPacket(
+                                    SoundEvents.BEE_LOOP.getLocation(),
+                                    SoundSource.PLAYERS
+                            );
+                            for (ServerPlayer listener : lvl.players()) {
+                                if (listener.distanceToSqr(goblin) <= 36.0) {
+                                    listener.connection.send(stopPlayers);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -4038,6 +4055,8 @@ public class BodyLogicHandler {
                 return;
             }
             wild.trackBodyItem(srvLevel, itemEnt);
+        } else if (ent instanceof GoblinEntity goblin && !goblin.getPossessedBodyStack().isEmpty()) {
+            WildBodySavedData.get(srvLevel).trackGoblinBody(srvLevel, goblin);
         }
     }
 
@@ -4045,7 +4064,7 @@ public class BodyLogicHandler {
     public static void onWildBodyLeaveLevel(EntityLeaveLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel srvLevel)) return;
         Entity ent = event.getEntity();
-        if (!(ent instanceof BodyEntity) && !(ent instanceof ItemEntity)) return;
+        if (!(ent instanceof BodyEntity) && !(ent instanceof ItemEntity) && !(ent instanceof GoblinEntity)) return;
         Entity.RemovalReason reason = ent.getRemovalReason();
         WildBodySavedData wild = WildBodySavedData.get(srvLevel);
         if (reason != null && reason.shouldDestroy()) {
@@ -4055,6 +4074,8 @@ public class BodyLogicHandler {
                 wild.trackBodyEntity(srvLevel, bodyEnt);
             } else if (ent instanceof ItemEntity itemEnt && itemEnt.getItem().is(YsmBodyMod.BODY_SHELL.get())) {
                 wild.trackBodyItem(srvLevel, itemEnt);
+            } else if (ent instanceof GoblinEntity goblin && !goblin.getPossessedBodyStack().isEmpty()) {
+                wild.trackGoblinBody(srvLevel, goblin);
             }
         }
     }

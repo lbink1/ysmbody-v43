@@ -2,6 +2,7 @@ package com.example.ysmbody.data;
 
 import com.example.ysmbody.YsmBodyMod;
 import com.example.ysmbody.entity.BodyEntity;
+import com.example.ysmbody.entity.GoblinEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -158,6 +159,32 @@ public class WildBodySavedData extends SavedData {
                 itemEntity.blockPosition().immutable(),
                 stack.copyWithCount(1),
                 null,
+                0
+        ));
+        setDirty();
+    }
+
+    public void trackGoblinBody(ServerLevel level, GoblinEntity goblin) {
+        if (level == null || goblin == null || goblin.isRemoved()) return;
+        UUID uuid = goblin.getUUID();
+        ItemStack stack = goblin.getPossessedBodyStack();
+        if (stack.isEmpty() || !stack.is(YsmBodyMod.BODY_SHELL.get())) {
+            removeEntity(uuid);
+            return;
+        }
+        BodyContents c = stack.get(YsmBodyMod.BODY_CONTENTS.get());
+        if (c != null && c.hollowBody()) {
+            removeEntity(uuid);
+            return;
+        }
+        String dimId = level.dimension().location().toString();
+        activeBodies.put(uuid, new WildBodyEntry(
+                uuid,
+                "G",
+                dimId,
+                goblin.blockPosition().immutable(),
+                stack.copyWithCount(1),
+                goblin.getVictimPlayerUuid(),
                 0
         ));
         setDirty();

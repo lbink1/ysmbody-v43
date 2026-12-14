@@ -7,19 +7,22 @@ import com.example.ysmbody.logic.YsmBridge;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Matrix4f;
 
 public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
     private static final float GOBLIN_SCALE = 0.68F;
-    private static final double HUG_BACK_DIST = 0.24;
+    private static final double HUG_BACK_DIST = 0.22;
 
     public GoblinRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -59,7 +62,7 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
         BodyContents hugContents = getHuggingGoblinContents();
         poseStack.pushPose();
         poseStack.scale(GOBLIN_SCALE, GOBLIN_SCALE, GOBLIN_SCALE);
-        // 保持完全静止、直立背后抱住姿态（不蹲伏/不趴下、不随宿主走路或高潮晃动），并隐藏双武器
+        // 坐姿（双脚往前上方抬起）抱在宿主背后，并保持完全静止
         YsmDummyRenderer.renderYsmModelExtended(
                 instanceKey,
                 hugContents,
@@ -67,19 +70,36 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
                 0.0F,
                 0.0F,
                 false,
-                "",
+                "sit",
                 true,
-                0,
+                4,
                 0.0F,
                 0.0F,
                 ItemStack.EMPTY,
                 0.0F,
-                true,
+                false,
                 0.0F,
                 poseStack,
                 buffer,
                 packedLight
         );
+        poseStack.popPose();
+    }
+
+    private void renderPossessedBodyNameTag(GoblinEntity entity, Component text, PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+        poseStack.pushPose();
+        poseStack.translate(0.0, 2.15, 0.0);
+        poseStack.mulPose(this.entityRenderDispatcher.cameraOrientation());
+        poseStack.scale(0.025F, -0.025F, 0.025F);
+
+        Matrix4f matrix4f = poseStack.last().pose();
+        float bgOpacity = Minecraft.getInstance().options.getBackgroundOpacity(0.25F);
+        int bgColor = (int) (bgOpacity * 255.0F) << 24;
+        Font font = this.getFont();
+        float xOffset = (float) (-font.width(text) / 2);
+
+        font.drawInBatch(text, xOffset, 0.0F, 553648127, false, matrix4f, buffer, Font.DisplayMode.SEE_THROUGH, bgColor, packedLight);
+        font.drawInBatch(text, xOffset, 0.0F, -1, false, matrix4f, buffer, Font.DisplayMode.NORMAL, 0, packedLight);
         poseStack.popPose();
     }
 
@@ -90,7 +110,7 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
         boolean climaxing = entity.isClimaxing();
         float shiverDeg = climaxing ? (float) (Math.cos(time * 3.4) * 5.2) : 0.0F;
 
-        // 1. 抱在空体怪或玩家背后（完全静止的背后直立抱姿，小体型，隐藏双武器）
+        // 1. 抱在空体怪或玩家背后（完全静止的坐姿抱背，双脚抬起，小体型）
         if (state == GoblinEntity.STATE_RIDING_HOLLOW
                 || state == GoblinEntity.STATE_CLINGING_PLAYER
                 || state == GoblinEntity.STATE_CONTROLLING_PLAYER) {
@@ -114,7 +134,7 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
             float hostBodyYaw = Mth.rotLerp(partialTick, livingHost.yBodyRotO, livingHost.yBodyRot);
             double rad = Math.toRadians(hostBodyYaw);
             double offsetX = (hx - gx) + Math.sin(rad) * HUG_BACK_DIST;
-            double offsetY = (hy - gy) + (livingHost.isCrouching() ? 0.14 : 0.28);
+            double offsetY = (hy - gy) + (livingHost.isCrouching() ? 0.26 : 0.42);
             double offsetZ = (hz - gz) - Math.cos(rad) * HUG_BACK_DIST;
 
             poseStack.pushPose();
@@ -134,7 +154,7 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
         String anim = moving ? "walk" : "idle";
         float swing = entity.getAttackAnim(partialTick);
 
-        // 2. 夺舍玩家离体后的身体（攻击或逃跑）：前方正常渲染玩家身体，后方渲染完全静止的小体型抱背哥布林
+        // 2. 夺舍玩家离体后的身体（攻击或逃跑）：前方渲染玩家身体与头顶名字，后方渲染静止坐姿抱背哥布林
         if (state == GoblinEntity.STATE_POSSESSED_ATTACK || state == GoblinEntity.STATE_POSSESSED_FLEE) {
             ItemStack possessedStack = entity.getPossessedBodyStack();
             BodyContents bodyContents = possessedStack.isEmpty()
@@ -171,16 +191,27 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
             );
             poseStack.popPose();
 
-            // 后方：紧贴在玩家背后、完全静止的小体型哥布林（不随玩家动作晃动，隐藏双武器）
+            // 后方：双脚抬起呈坐姿抱在玩家背后、完全静止的小体型哥布林
             double rad = Math.toRadians(bodyYaw);
             poseStack.pushPose();
-            poseStack.translate(Math.sin(rad) * HUG_BACK_DIST, climaxing ? 0.14 : 0.28, -Math.cos(rad) * HUG_BACK_DIST);
+            poseStack.translate(Math.sin(rad) * HUG_BACK_DIST, climaxing ? 0.26 : 0.42, -Math.cos(rad) * HUG_BACK_DIST);
             renderStaticHuggingGoblin("goblin_possessed_rider_" + entity.getId(), bodyYaw, poseStack, buffer, packedLight);
             poseStack.popPose();
+
+            // 渲染被抱走身体的头顶名称（让玩家清楚看见这是谁的身体）
+            if (this.entityRenderDispatcher.distanceToSqr(entity) < 4096.0) {
+                String name = bodyContents.getEffectiveOverheadName();
+                if (name == null || name.isBlank()) {
+                    name = bodyContents.modelDisplayName();
+                }
+                if (name != null && !name.isBlank()) {
+                    renderPossessedBodyNameTag(entity, Component.literal(name), poseStack, buffer, packedLight);
+                }
+            }
             return;
         }
 
-        // 3. 普通自由哥布林形态（同样缩小体型，保留哥布林原生双武器模型）
+        // 3. 普通自由哥布林形态
         poseStack.pushPose();
         poseStack.scale(GOBLIN_SCALE, GOBLIN_SCALE, GOBLIN_SCALE);
         YsmDummyRenderer.renderYsmModelExtended(

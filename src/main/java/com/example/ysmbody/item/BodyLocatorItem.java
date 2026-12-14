@@ -4,7 +4,9 @@ import com.example.ysmbody.YsmBodyMod;
 import com.example.ysmbody.data.BodyContents;
 import com.example.ysmbody.data.WildBodySavedData;
 import com.example.ysmbody.entity.BodyEntity;
+import com.example.ysmbody.data.PlayerBodyAttachment;
 import com.example.ysmbody.entity.GoblinEntity;
+import com.example.ysmbody.logic.BodyLogicHandler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -74,9 +76,13 @@ public class BodyLocatorItem extends Item {
                     } else if (entity instanceof GoblinEntity goblin && goblin.isAlive() && !goblin.getPossessedBodyStack().isEmpty()) {
                         ItemStack bs = goblin.getPossessedBodyStack();
                         BodyContents c = bs.get(YsmBodyMod.BODY_CONTENTS.get());
+                        if (c != null && !c.hollowBody()) {
+                            wildData.trackGoblinBody(srvLevel, goblin);
+                        }
                         boolean owned = sp.getUUID().equals(goblin.getVictimPlayerUuid()) || belongsToPlayer(c, myName);
                         if (owned && c != null && !c.hollowBody()) {
-                            entries.add(String.format("§e[%s] §f%s §c(被哥布林夺舍) §bX:%d Y:%d Z:%d",
+                            seenUuids.add(goblin.getUUID());
+                            entries.add(String.format("§e[%s] §f%s §c(被哥布林控制) §bX:%d Y:%d Z:%d",
                                     dimName, c.modelDisplayName(),
                                     goblin.blockPosition().getX(), goblin.blockPosition().getY(), goblin.blockPosition().getZ()));
                         }
@@ -124,19 +130,36 @@ public class BodyLocatorItem extends Item {
                 boolean owned = sp.getUUID().equals(entry.ownerUuid()) || belongsToPlayer(c, myName);
                 if (owned) {
                     String dimName = UniversalBodyFinderItem.formatDimName(entry.dimId());
-                    String kindLabel = "I".equals(entry.kind()) ? "掉落物" : "地上";
+                    String kindTag = "G".equals(entry.kind())
+                            ? "§c(被哥布林控制)"
+                            : ("I".equals(entry.kind()) ? "§7(掉落物)" : "§7(地上)");
                     BlockPos p = entry.pos();
-                    entries.add(String.format("§e[%s] §f%s §7(%s) §bX:%d Y:%d Z:%d",
-                            dimName, c.modelDisplayName(), kindLabel,
+                    entries.add(String.format("§e[%s] §f%s %s §bX:%d Y:%d Z:%d",
+                            dimName, c.modelDisplayName(), kindTag,
                             p.getX(), p.getY(), p.getZ()));
+                }
+            }
+
+            // 3. 检查是否被在线玩家穿戴且正处于哥布林控制状态
+            for (ServerPlayer other : server.getPlayerList().getPlayers()) {
+                if (!other.isAlive()) continue;
+                PlayerBodyAttachment oAtt = other.getData(YsmBodyMod.PLAYER_BODY);
+                if (!oAtt.hasBody()) continue;
+                BodyContents oc = oAtt.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+                if (belongsToPlayer(oc, myName) && BodyLogicHandler.isGoblinControlling(other)) {
+                    String dimName = UniversalBodyFinderItem.formatDimName(other.serverLevel().dimension());
+                    BlockPos op = other.blockPosition();
+                    entries.add(String.format("§e[%s] §f%s §c(被哥布林控制) §bX:%d Y:%d Z:%d",
+                            dimName, oc.modelDisplayName(),
+                            op.getX(), op.getY(), op.getZ()));
                 }
             }
 
             sp.level().playSound(null, sp.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9F, 1.3F);
             if (entries.isEmpty()) {
-                sp.sendSystemMessage(Component.literal("§7[身体搜寻器] 未找到在地上丢失的属于你的身体。"));
+                sp.sendSystemMessage(Component.literal("§7[身体搜寻器] 未找到在地上丢失或被哥布林控制的属于你的身体。"));
             } else {
-                sp.sendSystemMessage(Component.literal("§b§l=== [身体搜寻器] 共找到 " + entries.size() + " 具地上丢失的身体 ==="));
+                sp.sendSystemMessage(Component.literal("§b§l=== [身体搜寻器] 共找到 " + entries.size() + " 具属于你的身体 ==="));
                 for (int i = 0; i < entries.size(); i++) {
                     sp.sendSystemMessage(Component.literal("§7" + (i + 1) + ". " + entries.get(i)));
                 }
@@ -148,6 +171,6 @@ public class BodyLocatorItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.literal("右键查看自己在地上丢失的身体坐标（不含舱内/展示柜/盔甲架）").withStyle(ChatFormatting.AQUA));
+        tooltip.add(Component.literal("右键查看自己在地上丢失或被哥布林控制的身体坐标（不含舱内/展示柜/盔甲架）").withStyle(ChatFormatting.AQUA));
     }
 }
