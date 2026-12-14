@@ -8,6 +8,7 @@ import com.example.ysmbody.data.RemoteEggData;
 import com.example.ysmbody.data.WildBodySavedData;
 import com.example.ysmbody.item.AphrodisiacCharmItem;
 import com.example.ysmbody.item.ChastityLockItem;
+import com.example.ysmbody.item.ClarityCharmItem;
 import com.example.ysmbody.item.NippleBellClampsItem;
 import com.example.ysmbody.logic.BodyLogicHandler;
 import net.minecraft.core.BlockPos;
@@ -21,6 +22,7 @@ import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -41,6 +43,8 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.SpawnGroupData;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -80,13 +84,23 @@ public class GoblinEntity extends Monster {
     private static final double FLEE_SPEED_MODIFIER = 0.78;
     private static final DustParticleOptions PINK_CROTCH_GLOW = new DustParticleOptions(new Vector3f(1.0F, 0.42F, 0.78F), 0.78F);
 
+    private static final ResourceLocation GOBLIN_CLIMAX1_SLOW_ID =
+            ResourceLocation.fromNamespaceAndPath(YsmBodyMod.MODID, "goblin_climax1_slow");
+    private static final ResourceLocation GOBLIN_CLIMAX2_IMMOBILIZE_ID =
+            ResourceLocation.fromNamespaceAndPath(YsmBodyMod.MODID, "goblin_climax2_immobilize");
+    private static final ResourceLocation GOBLIN_CLIMAX_WEAKNESS_ID =
+            ResourceLocation.fromNamespaceAndPath(YsmBodyMod.MODID, "goblin_climax_weakness");
+
     private static final EntityDataAccessor<Integer> DATA_STATE =
             SynchedEntityData.defineId(GoblinEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_HOST_ID =
             SynchedEntityData.defineId(GoblinEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<ItemStack> DATA_POSSESSED_BODY =
             SynchedEntityData.defineId(GoblinEntity.class, EntityDataSerializers.ITEM_STACK);
-    private static final EntityDataAccessor<Boolean> DATA_CLIMAXING =
+    // 0 = 无高潮, 1 = 高潮 I, 2 = 高潮 II
+    private static final EntityDataAccessor<Integer> DATA_CLIMAX_LEVEL =
+            SynchedEntityData.defineId(GoblinEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> DATA_FORCED_CROUCH =
             SynchedEntityData.defineId(GoblinEntity.class, EntityDataSerializers.BOOLEAN);
 
     private boolean forceSpawnWithHollow = false;
@@ -113,6 +127,9 @@ public class GoblinEntity extends Monster {
     private int climaxAmp = 0;
     private int eggClimaxCooldownTicks = -1;
     private int postClimaxImmunityTicks = 0;
+    private int postTrainWeakTicks = 0;
+    private int postTrainAfterglowTicks = 0;
+    private int lewdArousal = 0;
     private boolean charmClimaxActive = false;
     private boolean eggClimaxSustained = false;
     private int liveBellChance = -1;
@@ -120,6 +137,9 @@ public class GoblinEntity extends Monster {
     private double prevMoveX = Double.NaN;
     private double prevMoveZ = Double.NaN;
     private double bellDistAcc = 0.0;
+    private double chestMoveAcc = 0.0;
+    private double heelsDistAcc = 0.0;
+    private boolean heelsLeftFoot = false;
     private boolean prevOnGround = true;
 
     private int hostControlAttackCooldown = 0;
@@ -176,7 +196,8 @@ public class GoblinEntity extends Monster {
         builder.define(DATA_STATE, STATE_FREE);
         builder.define(DATA_HOST_ID, -1);
         builder.define(DATA_POSSESSED_BODY, ItemStack.EMPTY);
-        builder.define(DATA_CLIMAXING, false);
+        builder.define(DATA_CLIMAX_LEVEL, 0);
+        builder.define(DATA_FORCED_CROUCH, false);
     }
 
     public int getGoblinState() {
@@ -206,12 +227,28 @@ public class GoblinEntity extends Monster {
         this.entityData.set(DATA_POSSESSED_BODY, stack == null || stack.isEmpty() ? ItemStack.EMPTY : stack.copyWithCount(1));
     }
 
-    public boolean isClimaxing() {
-        return this.entityData.get(DATA_CLIMAXING);
+    public int getClimaxLevel() {
+        return this.entityData.get(DATA_CLIMAX_LEVEL);
     }
 
-    public void setClimaxing(boolean climaxing) {
-        this.entityData.set(DATA_CLIMAXING, climaxing);
+    public void setClimaxLevel(int level) {
+        this.entityData.set(DATA_CLIMAX_LEVEL, Math.max(0, Math.min(2, level)));
+    }
+
+    public boolean isClimaxing() {
+        return getClimaxLevel() > 0;
+    }
+
+    public boolean isClimaxLevel2() {
+        return getClimaxLevel() >= 2;
+    }
+
+    public boolean isForcedCrouching() {
+        return this.entityData.get(DATA_FORCED_CROUCH);
+    }
+
+    public void setForcedCrouching(boolean crouch) {
+        this.entityData.set(DATA_FORCED_CROUCH, crouch);
     }
 
     public boolean isFleeAlerted() {
@@ -313,7 +350,6 @@ public class GoblinEntity extends Monster {
             this.victimPlayerUuid = victim.getUUID();
             this.setTarget(victim);
         }
-        // 微微后跳脱离空体怪
         float yawRad = (float) Math.toRadians(this.getYRot());
         this.setDeltaMovement(Math.sin(yawRad) * 0.32, 0.26, -Math.cos(yawRad) * 0.32);
         this.hurtMarked = true;
@@ -329,7 +365,9 @@ public class GoblinEntity extends Monster {
         this.shakeProgress = 0.0F;
         this.climaxCountdownTicks = -1;
         this.climaxDurationTicks = 0;
-        this.setClimaxing(false);
+        this.climaxAmp = 0;
+        this.setClimaxLevel(0);
+        this.setForcedCrouching(false);
         this.getNavigation().stop();
         this.setTarget(null);
 
@@ -354,8 +392,11 @@ public class GoblinEntity extends Monster {
         this.shakeProgress = 0.0F;
         this.stunTicks = 50; // 2.5s 眩晕
         this.clingCooldownTicks = 140; // 7s 内不会再次抱背
-        this.setClimaxing(false);
+        this.setClimaxLevel(0);
+        this.setForcedCrouching(false);
         this.climaxDurationTicks = 0;
+        this.climaxAmp = 0;
+        clearClimaxAttributeModifiers();
 
         float yawRad = (float) Math.toRadians(player.getYRot());
         double bx = Math.sin(yawRad);
@@ -370,8 +411,62 @@ public class GoblinEntity extends Monster {
         player.displayClientMessage(Component.literal("§a成功将背后的哥布林甩了下来！"), true);
     }
 
+    private void clearClimaxAttributeModifiers() {
+        AttributeInstance moveAttr = this.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (moveAttr != null) {
+            moveAttr.removeModifier(GOBLIN_CLIMAX1_SLOW_ID);
+            moveAttr.removeModifier(GOBLIN_CLIMAX2_IMMOBILIZE_ID);
+        }
+        AttributeInstance atkAttr = this.getAttribute(Attributes.ATTACK_DAMAGE);
+        if (atkAttr != null) {
+            atkAttr.removeModifier(GOBLIN_CLIMAX_WEAKNESS_ID);
+        }
+    }
+
+    private void updateClimaxAttributeModifiers(int climaxLv) {
+        AttributeInstance moveAttr = this.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (moveAttr != null) {
+            if (climaxLv >= 2) {
+                if (moveAttr.hasModifier(GOBLIN_CLIMAX1_SLOW_ID)) {
+                    moveAttr.removeModifier(GOBLIN_CLIMAX1_SLOW_ID);
+                }
+                if (!moveAttr.hasModifier(GOBLIN_CLIMAX2_IMMOBILIZE_ID)) {
+                    moveAttr.addTransientModifier(new AttributeModifier(GOBLIN_CLIMAX2_IMMOBILIZE_ID, -1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+                }
+            } else if (climaxLv == 1) {
+                if (moveAttr.hasModifier(GOBLIN_CLIMAX2_IMMOBILIZE_ID)) {
+                    moveAttr.removeModifier(GOBLIN_CLIMAX2_IMMOBILIZE_ID);
+                }
+                if (!moveAttr.hasModifier(GOBLIN_CLIMAX1_SLOW_ID)) {
+                    // 高潮 I：与玩家完全一致，移速 -45%（缓慢 III 移速）
+                    moveAttr.addTransientModifier(new AttributeModifier(GOBLIN_CLIMAX1_SLOW_ID, -0.45, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+                }
+            } else {
+                if (moveAttr.hasModifier(GOBLIN_CLIMAX1_SLOW_ID)) {
+                    moveAttr.removeModifier(GOBLIN_CLIMAX1_SLOW_ID);
+                }
+                if (moveAttr.hasModifier(GOBLIN_CLIMAX2_IMMOBILIZE_ID)) {
+                    moveAttr.removeModifier(GOBLIN_CLIMAX2_IMMOBILIZE_ID);
+                }
+            }
+        }
+
+        AttributeInstance atkAttr = this.getAttribute(Attributes.ATTACK_DAMAGE);
+        if (atkAttr != null) {
+            if (climaxLv > 0) {
+                if (!atkAttr.hasModifier(GOBLIN_CLIMAX_WEAKNESS_ID)) {
+                    // 高潮期间等效虚弱 V（攻击力大幅削弱，与玩家一致）
+                    atkAttr.addTransientModifier(new AttributeModifier(GOBLIN_CLIMAX_WEAKNESS_ID, -20.0, AttributeModifier.Operation.ADD_VALUE));
+                }
+            } else if (atkAttr.hasModifier(GOBLIN_CLIMAX_WEAKNESS_ID)) {
+                atkAttr.removeModifier(GOBLIN_CLIMAX_WEAKNESS_ID);
+            }
+        }
+    }
+
     /**
      * 玩家在被哥布林接管控制权期间主动脱离身体，或空体哥布林分离后夺舍地上玩家身体。
+     * 完整继承身体当时的高潮、缓慢、调教虚弱/余韵状态，并按与玩家完全一致的入体规则触发高潮 I/II (5-15秒)。
      */
     public void takeOverDetachedPlayerBody(ItemStack bodyStack, ItemStack weaponStack, ServerPlayer victim, int targetState) {
         this.hostUuid = null;
@@ -392,21 +487,48 @@ public class GoblinEntity extends Monster {
 
         BodyContents contents = bodyStack.get(YsmBodyMod.BODY_CONTENTS.get());
         int lewdLv = contents != null ? contents.lewdnessLevel() : 0;
-        this.climaxCountdownTicks = rollNextClimaxIntervalTicks(lewdLv, contents);
+        this.climaxCountdownTicks = lewdLv > 0 ? rollNextClimaxIntervalTicks(lewdLv, contents) : -1;
         this.climaxDurationTicks = 0;
         this.climaxAmp = 0;
         this.eggClimaxCooldownTicks = -1;
         this.postClimaxImmunityTicks = 0;
+        this.postTrainWeakTicks = 0;
+        this.postTrainAfterglowTicks = 0;
+        this.lewdArousal = 0;
         this.charmClimaxActive = false;
         this.eggClimaxSustained = false;
         this.liveBellChance = (contents != null && !contents.nippleSlot().isEmpty() && contents.nippleSlot().getItem() instanceof NippleBellClampsItem)
                 ? NippleBellClampsItem.getCurrentChance(contents.nippleSlot()) : -1;
         this.storedClimaxTicks = (contents != null && !contents.chastitySlot().isEmpty() && contents.chastitySlot().is(YsmBodyMod.CHASTITY_LOCK.get()))
                 ? ChastityLockItem.getData(contents.chastitySlot()).storedClimaxTicks() : 0;
-        this.setClimaxing(false);
+        this.setClimaxLevel(0);
+        this.setForcedCrouching(false);
 
         if (this.level() instanceof ServerLevel srvLevel) {
             WildBodySavedData.get(srvLevel).trackGoblinBody(srvLevel, this);
+
+            if (contents != null) {
+                long nowTick = srvLevel.getGameTime();
+                // 1. 继承身体当时残留的调教虚弱/余韵、缓慢与高潮时间（与 BodyLogicHandler.enterBody 一致）
+                this.postTrainWeakTicks = (int) Math.max(0L, Math.min(3600L, contents.postTrainWeakUntil() - nowTick));
+                this.postTrainAfterglowTicks = (int) Math.max(0L, Math.min(12000L, contents.postTrainAfterglowUntil() - nowTick));
+
+                if (contents.slowUntil() > nowTick) {
+                    int remSlow = (int) Math.min(72000L, contents.slowUntil() - nowTick);
+                    this.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, remSlow, contents.slowAmp(), true, false, false));
+                }
+                if (contents.climaxUntil() > nowTick) {
+                    int remClimax = (int) Math.min(72000L, contents.climaxUntil() - nowTick);
+                    triggerPossessedClimax(srvLevel, remClimax, contents.climaxAmp(), false, "身体残留的高潮");
+                }
+
+                // 2. 入体自动高潮（与玩家入体规则完全一致：Lv.10 → 10s 高潮 I，Lv.22 → 15s 高潮 I；Lv.17+ / 洗脑员下装自动升级为高潮 II）
+                if (lewdLv >= 22) {
+                    triggerPossessedClimax(srvLevel, 300, 0, true, "身体极度敏感");
+                } else if (lewdLv >= 10) {
+                    triggerPossessedClimax(srvLevel, 200, 0, true, "身体过于敏感");
+                }
+            }
         }
 
         if (victim != null) {
@@ -463,6 +585,17 @@ public class GoblinEntity extends Monster {
                 changed = true;
             }
         }
+        if (this.level() instanceof ServerLevel srvLevel) {
+            long now = srvLevel.getGameTime();
+            long savedWeakUntil = this.postTrainWeakTicks > 0 ? now + this.postTrainWeakTicks : 0L;
+            long savedAfterglowUntil = this.postTrainAfterglowTicks > 0 ? now + this.postTrainAfterglowTicks : 0L;
+            boolean purelySustained = this.charmClimaxActive || this.eggClimaxSustained;
+            long savedClimaxUntil = (!purelySustained && this.climaxDurationTicks > 1) ? now + this.climaxDurationTicks : 0L;
+            int savedClimaxAmp = savedClimaxUntil > 0L ? this.climaxAmp : 0;
+            cur = cur.withPostTrainTimers(savedWeakUntil, savedAfterglowUntil)
+                    .withBodyEffects(savedClimaxUntil, savedClimaxAmp, cur.slowUntil(), cur.slowAmp());
+            changed = true;
+        }
         if (changed) {
             ItemStack updated = body.copy();
             updated.set(YsmBodyMod.BODY_CONTENTS.get(), cur);
@@ -511,6 +644,12 @@ public class GoblinEntity extends Monster {
         return 0;
     }
 
+    private static boolean hasClimaxClarityCharm(@Nullable BodyContents contents) {
+        if (contents == null) return false;
+        return (!contents.charmSlot().isEmpty() && contents.charmSlot().getItem() instanceof ClarityCharmItem)
+                || (!contents.specialSlot().isEmpty() && contents.specialSlot().getItem() instanceof ClarityCharmItem);
+    }
+
     public void onRemoteToyUpdated(RemoteEggData updatedData) {
         BodyContents bc = getCurrentControlledBodyContents(null);
         RemoteEggData active = getActiveToyData(bc);
@@ -520,11 +659,12 @@ public class GoblinEntity extends Monster {
                 this.eggClimaxSustained = false;
                 if (getEquippedCharmLevel(bc) == 0) {
                     this.climaxDurationTicks = 0;
-                    setClimaxing(false);
+                    this.climaxAmp = 0;
+                    setClimaxLevel(0);
+                    updateClimaxAttributeModifiers(0);
                 }
             }
         } else if (updatedData.enabled() && updatedData.aphrodisiac() && this.level() instanceof ServerLevel srvLevel) {
-            // 遥控器打开催情模式时立即触发持续高潮 II
             this.eggClimaxSustained = true;
             triggerPossessedClimax(srvLevel, 400, 1, true, "远程玩具的催情模式");
         }
@@ -534,6 +674,31 @@ public class GoblinEntity extends Monster {
         MobEffectInstance cur = this.getEffect(effect);
         if (cur == null || cur.getAmplifier() < amp || (cur.getAmplifier() == amp && cur.getDuration() <= 10)) {
             this.addEffect(new MobEffectInstance(effect, 40, amp, true, false, false));
+        }
+    }
+
+    private void tryTriggerChestplateClimax(ServerLevel srvLevel, float chance, String reason) {
+        if (!HollowBodyEntity.isBrainwashChestplate(this.getItemBySlot(EquipmentSlot.CHEST))) return;
+        if (this.postClimaxImmunityTicks > 0) return;
+        if (this.climaxDurationTicks > 0 && this.climaxAmp >= 1) return;
+        if (this.random.nextFloat() < chance) {
+            if (this.climaxDurationTicks <= 0) {
+                triggerPossessedClimax(srvLevel, 240, 0, true, reason);
+            } else {
+                triggerPossessedClimax(srvLevel, Math.max(1, this.climaxDurationTicks), 1, true, reason);
+            }
+        }
+    }
+
+    private void addPossessedLewdArousal(ServerLevel srvLevel, int lewdLv, int amount) {
+        if (lewdLv < 19 || !BodyLogicHandler.isWearingChestOrLegArmor(this)) return;
+        if (this.postClimaxImmunityTicks > 0 || this.climaxDurationTicks > 0) return;
+        int next = Math.min(100, this.lewdArousal + amount);
+        if (next >= 100) {
+            this.lewdArousal = 0;
+            triggerPossessedClimax(srvLevel, 200, 0, true, "穿戴护甲激烈运动导致发情");
+        } else {
+            this.lewdArousal = next;
         }
     }
 
@@ -576,24 +741,30 @@ public class GoblinEntity extends Monster {
             }
         }
 
-        boolean wasClimaxing = this.climaxDurationTicks > 0;
+        int prevLevel = this.climaxDurationTicks > 0 ? (this.climaxAmp >= 1 ? 2 : 1) : 0;
         this.climaxDurationTicks = Math.max(this.climaxDurationTicks, finalDur);
         this.climaxAmp = Math.max(this.climaxAmp, finalAmp);
-        setClimaxing(true);
-        this.getNavigation().stop();
+        int newLevel = this.climaxAmp >= 1 ? 2 : 1;
+        setClimaxLevel(newLevel);
+        setForcedCrouching(!hasClimaxClarityCharm(bc));
+        updateClimaxAttributeModifiers(newLevel);
+        if (newLevel >= 2) {
+            this.getNavigation().stop();
+        }
 
-        if (!wasClimaxing) {
+        if (prevLevel == 0 || newLevel > prevLevel) {
             if (victimPlayerUuid != null) {
                 ServerPlayer vp = srvLevel.getServer().getPlayerList().getPlayer(victimPlayerUuid);
                 if (vp != null && vp.level() == srvLevel && vp.distanceToSqr(this) <= 4096.0) {
+                    String lvLabel = newLevel >= 2 ? "高潮 II（无法行动）" : "高潮 I（减速腿软）";
                     vp.displayClientMessage(Component.literal(
-                            "§d§l哥布林在你的身体里因为" + reason + "高潮失能了(" + (this.climaxDurationTicks / 20) + "秒)！快趁现在反击！"
+                            "§d§l哥布林在你的身体里因为" + reason + "触发了" + lvLabel + "(" + (this.climaxDurationTicks / 20) + "秒)！"
                     ), true);
                 }
             }
             srvLevel.sendParticles(ParticleTypes.HEART,
                     this.getX(), this.getY() + 1.5, this.getZ(),
-                    8, 0.45, 0.35, 0.45, 0.04);
+                    newLevel >= 2 ? 8 : 4, 0.42, 0.32, 0.42, 0.04);
         }
     }
 
@@ -613,14 +784,14 @@ public class GoblinEntity extends Monster {
     }
 
     /**
-     * 淫乱度决定高潮持续时间：
-     * 身体越淫乱高潮时间越久（时间从 15秒=300t 到 45秒=900t 不等）。
+     * 淫乱度决定高潮持续时间（对齐在身体里的玩家：5秒=100t 到 15秒=300t）：
+     * 低淫乱度 ~5 秒（高潮 I），随淫乱度提升至 ~15 秒（Lv.17+ 升级为高潮 II）。
      */
     public int rollClimaxDurationTicks(int lewdLv) {
         float frac = Mth.clamp(lewdLv / (float) BodyContents.MAX_LEWDNESS_LEVEL, 0.0F, 1.0F);
-        float baseTicks = Mth.lerp(frac, 300.0F, 900.0F);
-        float jitter = 0.94F + this.random.nextFloat() * 0.12F;
-        return Mth.clamp(Math.round(baseTicks * jitter), 300, 900);
+        float baseTicks = Mth.lerp(frac, 100.0F, 300.0F);
+        float jitter = 0.92F + this.random.nextFloat() * 0.16F;
+        return Mth.clamp(Math.round(baseTicks * jitter), 100, 300);
     }
 
     public int getCurrentControlledBodyLewdness(@Nullable ServerPlayer hostPlayer) {
@@ -655,8 +826,20 @@ public class GoblinEntity extends Monster {
         int lewdLv = bc != null ? bc.lewdnessLevel() : 0;
         RemoteEggData activeEgg = getActiveToyData(bc);
         int charmLevel = getEquippedCharmLevel(bc);
+        boolean hasClarity = hasClimaxClarityCharm(bc);
 
-        // 水平位移与跳跃检测（用于乳夹铃铛音效与跳跃高潮触发）
+        // 吸收外部施加在哥布林身上的催情药水 / 催情之箭高潮效果（与在身体里的玩家一致）
+        MobEffectInstance externalClimax = this.getEffect(YsmBodyMod.CLIMAX_EFFECT);
+        if (externalClimax != null) {
+            int extDur = externalClimax.getDuration();
+            int extAmp = externalClimax.getAmplifier();
+            this.removeEffect(YsmBodyMod.CLIMAX_EFFECT);
+            if (this.postClimaxImmunityTicks <= 0) {
+                triggerPossessedClimax(srvLevel, extDur, extAmp, true, "催情药水");
+            }
+        }
+
+        // 水平位移与跳跃检测（用于乳夹铃铛、高跟鞋、洗脑员战斗服与 Lv.19 发情累计）
         double moveDist = 0.0;
         if (!Double.isNaN(this.prevMoveX) && !Double.isNaN(this.prevMoveZ)) {
             double dx = this.getX() - this.prevMoveX;
@@ -669,7 +852,59 @@ public class GoblinEntity extends Monster {
 
         boolean nowOnGround = this.onGround();
         boolean jumpedThisTick = this.prevOnGround && !nowOnGround && this.getDeltaMovement().y > 0.12;
+        boolean landedThisTick = !this.prevOnGround && nowOnGround;
         this.prevOnGround = nowOnGround;
+
+        // 0. 继承自洗脑舱的调教后虚弱期 & 余韵期（与玩家一致）
+        if (this.postTrainWeakTicks > 0) {
+            this.postTrainWeakTicks--;
+            MobEffectInstance slow = this.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
+            if (slow == null || slow.getDuration() <= 10) {
+                this.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 0, true, false, false));
+            }
+        }
+        if (this.postTrainAfterglowTicks > 0) {
+            this.postTrainAfterglowTicks--;
+            if (moveDist > 0.04 && this.tickCount % 12 == 0) {
+                srvLevel.sendParticles(ParticleTypes.HEART,
+                        this.getX(), this.getY() + 0.4, this.getZ(), 1, 0.25, 0.15, 0.25, 0.02);
+            }
+            if (this.tickCount % 22 == 0) {
+                double cy = this.getY() + (isForcedCrouching() ? 0.56 : 0.72);
+                srvLevel.sendParticles(ParticleTypes.FALLING_DRIPSTONE_WATER,
+                        this.getX(), cy, this.getZ(), 1, 0.06, 0.01, 0.06, 0.0);
+                if (this.tickCount % 44 == 0) {
+                    srvLevel.playSound(null, this.getX(), cy, this.getZ(),
+                            SoundEvents.POINTED_DRIPSTONE_DRIP_WATER, SoundSource.PLAYERS, 0.35F, 1.05F);
+                }
+            }
+        }
+
+        // 洗脑员高跟鞋（缓慢 II / 体内有跳蛋且 <Lv.8 时缓慢 III + 脚步声）
+        boolean wearingHeels = HollowBodyEntity.isBrainwashBoots(this.getItemBySlot(EquipmentSlot.FEET));
+        if (wearingHeels) {
+            int heelsSlowAmp = (activeEgg != null && lewdLv < 8) ? 2 : 1;
+            MobEffectInstance slow = this.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
+            if (slow == null || slow.getAmplifier() < heelsSlowAmp || slow.getDuration() <= 10) {
+                this.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, heelsSlowAmp, true, false, false));
+            }
+            if (nowOnGround && moveDist > 0.005) {
+                this.heelsDistAcc += moveDist;
+                double stepThreshold = moveDist > 0.14 ? 1.05 : 1.55;
+                if (this.heelsDistAcc >= stepThreshold) {
+                    this.heelsDistAcc = this.heelsDistAcc % stepThreshold;
+                    this.heelsLeftFoot = !this.heelsLeftFoot;
+                    srvLevel.playSound(null, this.getX(), this.getY(), this.getZ(),
+                            YsmBodyMod.HEELS_STEP_SOUND.get(), SoundSource.PLAYERS, 0.50F, this.heelsLeftFoot ? 0.96F : 1.02F);
+                }
+            } else if (jumpedThisTick) {
+                srvLevel.playSound(null, this.getX(), this.getY(), this.getZ(),
+                        YsmBodyMod.HEELS_STEP_SOUND.get(), SoundSource.PLAYERS, 0.42F, 1.05F);
+            } else if (landedThisTick) {
+                srvLevel.playSound(null, this.getX(), this.getY(), this.getZ(),
+                        YsmBodyMod.HEELS_STEP_SOUND.get(), SoundSource.PLAYERS, 0.56F, 0.92F);
+            }
+        }
 
         // 1. 高潮不应期倒计时（默认 10s，Lv.5+ 减半为 5s）
         if (this.postClimaxImmunityTicks > 0) {
@@ -677,7 +912,7 @@ public class GoblinEntity extends Monster {
             if (this.climaxDurationTicks > 0) {
                 this.climaxDurationTicks = 0;
                 this.climaxAmp = 0;
-                setClimaxing(false);
+                setClimaxLevel(0);
             }
         } else if (this.postClimaxImmunityTicks == -1 && this.climaxDurationTicks <= 0) {
             this.postClimaxImmunityTicks = (lewdLv >= 5) ? 100 : 200;
@@ -697,7 +932,8 @@ public class GoblinEntity extends Monster {
             this.charmClimaxActive = false;
             if (this.climaxDurationTicks > 0 && !this.eggClimaxSustained) {
                 this.climaxDurationTicks = 0;
-                setClimaxing(false);
+                this.climaxAmp = 0;
+                setClimaxLevel(0);
             }
         }
 
@@ -707,6 +943,7 @@ public class GoblinEntity extends Monster {
             if (this.climaxDurationTicks <= 40) {
                 this.climaxDurationTicks = 400;
                 this.climaxAmp = 1;
+                setClimaxLevel(2);
             }
         } else if (activeEgg != null && activeEgg.clampedGear() == 3 && this.climaxDurationTicks > 0) {
             this.eggClimaxSustained = true;
@@ -717,8 +954,41 @@ public class GoblinEntity extends Monster {
             this.eggClimaxSustained = false;
             if (this.climaxDurationTicks > 0 && charmLevel == 0) {
                 this.climaxDurationTicks = 0;
-                setClimaxing(false);
+                this.climaxAmp = 0;
+                setClimaxLevel(0);
             }
+        }
+
+        // 洗脑员战斗服：走路 4%/s、快跑 8%/s、跳跃 15% 触发 12s 高潮 I；高潮 I 期间再次触发升级高潮 II
+        if (HollowBodyEntity.isBrainwashChestplate(this.getItemBySlot(EquipmentSlot.CHEST))) {
+            this.chestMoveAcc += moveDist;
+            if (this.tickCount % 20 == 0) {
+                double acc = this.chestMoveAcc;
+                this.chestMoveAcc = 0.0;
+                if (acc > 0.12) {
+                    boolean fast = acc > 2.4;
+                    tryTriggerChestplateClimax(srvLevel, fast ? 0.08F : 0.04F, fast ? "穿着洗脑员战斗服奔跑" : "穿着洗脑员战斗服走动");
+                }
+            }
+            if (jumpedThisTick) {
+                tryTriggerChestplateClimax(srvLevel, 0.15F, "穿着洗脑员战斗服跳跃");
+            }
+        }
+
+        // Lv.19: 穿戴胸甲或裤子激烈运动累计发情高潮
+        if (lewdLv >= 19) {
+            if (jumpedThisTick) {
+                addPossessedLewdArousal(srvLevel, lewdLv, 12);
+            }
+            if (this.tickCount % 20 == 0) {
+                if (BodyLogicHandler.isWearingChestOrLegArmor(this) && moveDist > 0.08 && this.climaxDurationTicks <= 0) {
+                    addPossessedLewdArousal(srvLevel, lewdLv, 6);
+                } else if (this.lewdArousal > 0 && this.climaxDurationTicks <= 0) {
+                    this.lewdArousal = Math.max(0, this.lewdArousal - 3);
+                }
+            }
+        } else {
+            this.lewdArousal = 0;
         }
 
         // 4. 乳夹铃铛 / 震动乳夹铃铛：奔跑与跳跃触发铃铛声与跳跃高潮判定
@@ -751,12 +1021,11 @@ public class GoblinEntity extends Monster {
         }
 
         // 5. 激活的跳蛋 / 远程跳蛋 / 震动假阴茎 / 震动乳夹铃铛：缓慢、嗡鸣、滴水与定时高潮
-        double crotchY = this.getY() + (this.climaxDurationTicks > 0 ? 0.56 : 0.72);
+        double crotchY = this.getY() + (isForcedCrouching() ? 0.56 : 0.72);
         if (activeEgg != null) {
             int gear = activeEgg.clampedGear();
-            // Lv.8 之前附加对应档位缓慢
             if (lewdLv < 8) {
-                int slowAmp = gear - 1;
+                int slowAmp = Math.max(gear - 1, wearingHeels ? 2 : 0);
                 MobEffectInstance slow = this.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
                 if (slow == null || slow.getAmplifier() != slowAmp || slow.getDuration() <= 10) {
                     if (slow != null && slow.getAmplifier() != slowAmp) {
@@ -766,7 +1035,6 @@ public class GoblinEntity extends Monster {
                 }
             }
 
-            // 6.5 格内玩家可听到 3D 嗡鸣声
             if (this.tickCount % 14 == 0) {
                 float wearerVol = BodyLogicHandler.getWearerBuzzVolume(gear);
                 double maxHearDist = 6.5;
@@ -791,7 +1059,6 @@ public class GoblinEntity extends Monster {
                 }
             }
 
-            // 非高潮时按档位滴水
             if (this.climaxDurationTicks <= 0) {
                 int dripParticleInterval = (gear == 1) ? 16 : (gear == 3 ? 5 : 10);
                 int dripSoundInterval = (gear == 1) ? 42 : (gear == 3 ? 16 : 28);
@@ -807,7 +1074,6 @@ public class GoblinEntity extends Monster {
                 }
             }
 
-            // 玩具高潮计时器
             if (!inPostClimaxCooldown && this.climaxDurationTicks <= 0) {
                 int baseMaxCd = (gear == 1) ? 6000 : (gear == 3 ? 600 : 3600);
                 int maxCd = lewdLv >= 1 ? (int) (baseMaxCd * 0.90F) : baseMaxCd;
@@ -839,7 +1105,7 @@ public class GoblinEntity extends Monster {
             this.eggClimaxCooldownTicks = -1;
         }
 
-        // 6. Lv.6 玩具增益（力量/速度）与被动淫乱度视觉表现（Lv.2滴水、Lv.3啾啾声、Lv.11粉色荧光）
+        // 6. Lv.6 玩具增益（力量/速度）与被动淫乱度表现（Lv.2滴水、Lv.3啾啾声、Lv.11粉色荧光、Lv.14未塞玩具虚弱 I）
         if (bc != null && lewdLv >= 6) {
             ItemStack spSlot = bc.specialSlot();
             if (!spSlot.isEmpty()) {
@@ -852,6 +1118,12 @@ public class GoblinEntity extends Monster {
                     RemoteEggData d = spSlot.get(YsmBodyMod.REMOTE_EGG_DATA.get());
                     if (d != null && d.enabled()) applyAmbientMobBuff(MobEffects.MOVEMENT_SPEED, d.clampedGear() - 1);
                 }
+            }
+        }
+        if (lewdLv >= 14 && activeEgg == null) {
+            MobEffectInstance w = this.getEffect(MobEffects.WEAKNESS);
+            if (w == null || w.getDuration() <= 10) {
+                this.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 0, true, false, false));
             }
         }
         if (lewdLv >= 2 && activeEgg == null && this.climaxDurationTicks <= 0) {
@@ -874,49 +1146,79 @@ public class GoblinEntity extends Monster {
             srvLevel.sendParticles(PINK_CROTCH_GLOW, this.getX(), crotchY, this.getZ(), 2, 0.09, 0.05, 0.09, 0.0);
         }
 
-        // 7. 哥布林自身基于身体淫乱度的周期性高潮倒计时 + 高潮期间完全失能
+        // 7. 高潮状态处理（完全区分高潮 I 与高潮 II，与在身体里的玩家一致）
         if (this.climaxDurationTicks > 0) {
             this.postClimaxImmunityTicks = -1;
             this.climaxDurationTicks--;
-            if (!isClimaxing()) setClimaxing(true);
-            this.getNavigation().stop();
-            Vec3 v = this.getDeltaMovement();
-            if (v.x != 0.0 || v.z != 0.0) {
-                this.setDeltaMovement(0.0, Math.min(0.0, v.y), 0.0);
-                this.hurtMarked = true;
+            int curLv = this.climaxAmp >= 1 ? 2 : 1;
+            if (getClimaxLevel() != curLv) setClimaxLevel(curLv);
+            setForcedCrouching(!hasClarity || this.postTrainWeakTicks > 0);
+            updateClimaxAttributeModifiers(curLv);
+
+            boolean isLevel2 = curLv >= 2;
+            if (isLevel2) {
+                // 高潮 II：完全无法移动和攻击
+                this.getNavigation().stop();
+                Vec3 v = this.getDeltaMovement();
+                if (v.x != 0.0 || v.z != 0.0) {
+                    this.setDeltaMovement(0.0, Math.min(0.0, v.y), 0.0);
+                    this.hurtMarked = true;
+                }
             }
+
+            // Lv.15: 高潮期间生命恢复（高潮 I 恢复 I，高潮 II 恢复 II）
             if (lewdLv >= 15) {
-                int regenAmp = this.climaxAmp >= 1 ? 1 : 0;
+                int regenAmp = isLevel2 ? 1 : 0;
                 MobEffectInstance regen = this.getEffect(MobEffects.REGENERATION);
                 if (regen == null || regen.getAmplifier() < regenAmp || regen.getDuration() <= 5) {
                     this.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, regenAmp, true, false, false));
                 }
             }
-            if (this.tickCount % 3 == 0) {
-                srvLevel.sendParticles(ParticleTypes.HEART,
-                        this.getX(), this.getY() + 1.5, this.getZ(),
-                        2, 0.38, 0.25, 0.38, 0.03);
+
+            // 粒子与潮吹滴水声（严格对齐玩家的高潮 I / 高潮 II 强度）
+            int dropCount = isLevel2 ? 4 : 2;
+            int dripSoundInterval = isLevel2 ? 2 : 3;
+            float dripSoundVol = isLevel2 ? 1.0F : 0.75F;
+            if (this.tickCount % 2 == 0) {
                 srvLevel.sendParticles(ParticleTypes.FALLING_DRIPSTONE_WATER,
-                        this.getX(), this.getY() + 0.65, this.getZ(),
-                        3, 0.16, 0.04, 0.16, 0.0);
+                        this.getX(), crotchY, this.getZ(), dropCount, 0.16, 0.02, 0.16, 0.0);
             }
-            if (this.tickCount % 4 == 0) {
-                srvLevel.playSound(null, this.getX(), this.getY() + 0.65, this.getZ(),
-                        SoundEvents.POINTED_DRIPSTONE_DRIP_WATER, SoundSource.HOSTILE,
-                        0.75F, 1.0F + srvLevel.random.nextFloat() * 0.25F);
+            if (this.tickCount % dripSoundInterval == 0) {
+                srvLevel.playSound(null, this.getX(), crotchY, this.getZ(),
+                        SoundEvents.POINTED_DRIPSTONE_DRIP_WATER, SoundSource.PLAYERS,
+                        dripSoundVol, (isLevel2 ? 1.00F : 0.95F) + srvLevel.random.nextFloat() * 0.28F);
             }
+            if (isLevel2 && this.tickCount % 3 == 1) {
+                srvLevel.playSound(null, this.getX(), crotchY, this.getZ(),
+                        SoundEvents.POINTED_DRIPSTONE_DRIP_WATER, SoundSource.PLAYERS,
+                        0.85F, 1.08F + srvLevel.random.nextFloat() * 0.30F);
+            }
+            if (isLevel2 && this.tickCount % 3 == 0) {
+                srvLevel.sendParticles(ParticleTypes.HEART,
+                        this.getX(), this.getY() + 1.85, this.getZ(), 2, 0.42, 0.25, 0.42, 0.03);
+            } else if (!isLevel2 && this.tickCount % 5 == 0) {
+                srvLevel.sendParticles(ParticleTypes.HEART,
+                        this.getX(), this.getY() + 1.85, this.getZ(), 1, 0.28, 0.18, 0.28, 0.02);
+            }
+
             if (this.climaxDurationTicks == 0) {
                 this.climaxAmp = 0;
-                setClimaxing(false);
-                this.climaxCountdownTicks = rollNextClimaxIntervalTicks(lewdLv, bc);
+                setClimaxLevel(0);
+                setForcedCrouching(this.postTrainWeakTicks > 0);
+                updateClimaxAttributeModifiers(0);
+                this.climaxCountdownTicks = lewdLv > 0 ? rollNextClimaxIntervalTicks(lewdLv, bc) : -1;
             }
             return;
         }
 
-        if (isClimaxing()) {
-            setClimaxing(false);
+        if (getClimaxLevel() != 0) {
+            setClimaxLevel(0);
         }
-        if (!inPostClimaxCooldown) {
+        setForcedCrouching(this.postTrainWeakTicks > 0);
+        updateClimaxAttributeModifiers(0);
+
+        // 身体有淫乱度（Lv.1+）时，哥布林操控期间会按身体敏感度周期触发 5~15 秒高潮 I/II
+        if (lewdLv > 0 && !inPostClimaxCooldown) {
             if (this.climaxCountdownTicks < 0) {
                 this.climaxCountdownTicks = rollNextClimaxIntervalTicks(lewdLv, bc);
             } else if (this.climaxCountdownTicks == 0) {
@@ -940,37 +1242,45 @@ public class GoblinEntity extends Monster {
         int lewdLv = getCurrentControlledBodyLewdness(hostPlayer);
         BodyContents bc = getCurrentControlledBodyContents(hostPlayer);
 
-        // 若宿主玩家因体内小玩具/药水触发了高潮，同步让哥布林进入失能状态！
+        // 同步宿主玩家的真实高潮等级（高潮 I / 高潮 II）
         MobEffectInstance hostClimax = hostPlayer.getEffect(YsmBodyMod.CLIMAX_EFFECT);
         if (hostClimax != null) {
+            int lv = hostClimax.getAmplifier() >= 1 ? 2 : 1;
             if (this.climaxDurationTicks < hostClimax.getDuration()) {
                 this.climaxDurationTicks = hostClimax.getDuration();
             }
-            if (!isClimaxing()) setClimaxing(true);
+            this.climaxAmp = hostClimax.getAmplifier();
+            if (getClimaxLevel() != lv) setClimaxLevel(lv);
             return;
         }
 
         if (this.climaxDurationTicks > 0) {
             this.climaxDurationTicks--;
-            if (!isClimaxing()) setClimaxing(true);
+            int lv = this.climaxAmp >= 1 ? 2 : 1;
+            if (getClimaxLevel() != lv) setClimaxLevel(lv);
             if (this.climaxDurationTicks == 0) {
-                setClimaxing(false);
-                this.climaxCountdownTicks = rollNextClimaxIntervalTicks(lewdLv, bc);
+                this.climaxAmp = 0;
+                setClimaxLevel(0);
+                this.climaxCountdownTicks = lewdLv > 0 ? rollNextClimaxIntervalTicks(lewdLv, bc) : -1;
             }
             return;
         }
 
-        if (isClimaxing()) setClimaxing(false);
-        if (this.climaxCountdownTicks < 0) {
-            this.climaxCountdownTicks = rollNextClimaxIntervalTicks(lewdLv, bc);
-        } else if (this.climaxCountdownTicks == 0) {
-            int dur = rollClimaxDurationTicks(lewdLv);
-            this.climaxDurationTicks = dur;
-            setClimaxing(true);
-            BodyLogicHandler.applyClimaxWithReason(hostPlayer, dur, lewdLv >= 17 ? 1 : 0, false, true, true, "哥布林操控这具身体时高潮");
-            this.climaxCountdownTicks = rollNextClimaxIntervalTicks(lewdLv, bc);
-        } else {
-            this.climaxCountdownTicks--;
+        if (getClimaxLevel() != 0) setClimaxLevel(0);
+        if (lewdLv > 0) {
+            if (this.climaxCountdownTicks < 0) {
+                this.climaxCountdownTicks = rollNextClimaxIntervalTicks(lewdLv, bc);
+            } else if (this.climaxCountdownTicks == 0) {
+                int dur = rollClimaxDurationTicks(lewdLv);
+                int amp = lewdLv >= 17 ? 1 : 0;
+                this.climaxDurationTicks = dur;
+                this.climaxAmp = amp;
+                setClimaxLevel(amp >= 1 ? 2 : 1);
+                BodyLogicHandler.applyClimaxWithReason(hostPlayer, dur, amp, false, true, true, "哥布林操控这具身体时高潮");
+                this.climaxCountdownTicks = rollNextClimaxIntervalTicks(lewdLv, bc);
+            } else {
+                this.climaxCountdownTicks--;
+            }
         }
     }
 
@@ -992,7 +1302,6 @@ public class GoblinEntity extends Monster {
     private boolean isPlayerDiscoveredByGoblin(ServerPlayer player) {
         if (!this.hasLineOfSight(player)) return false;
         double dSq = player.distanceToSqr(this);
-        // 走进 10 格且有视线直接察觉；10~20 格内需在哥布林视线前方约 230° 视野扇区内发现
         if (dSq <= 100.0) return true;
         Vec3 toPlayer = player.position().subtract(this.position());
         double horiz = Math.sqrt(toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z);
@@ -1001,20 +1310,18 @@ public class GoblinEntity extends Monster {
         double lookX = -Math.sin(lookRad);
         double lookZ = Math.cos(lookRad);
         double dot = (toPlayer.x * lookX + toPlayer.z * lookZ) / horiz;
-        return dot >= -0.42; // ~115 degrees half-angle (230 deg cone)
+        return dot >= -0.42;
     }
 
     private void tickFleeAlertState(ServerLevel srvLevel) {
-        if (isClimaxing()) return;
+        if (isClimaxLevel2()) return;
         if (this.fleeAlerted) {
-            // 离所有生存玩家均超过 50 格时停下待机不再逃跑
             ServerPlayer within50 = findNearestSurvivalPlayer(srvLevel, FLEE_STOP_DISTANCE);
             if (within50 == null) {
                 this.fleeAlerted = false;
                 this.getNavigation().stop();
             }
         } else {
-            // 待机状态：若玩家走进 20 格范围且被哥布林发现，受刺激开始逃跑
             if (this.tickCount % 5 == 0) {
                 for (ServerPlayer p : srvLevel.players()) {
                     if (!p.isAlive() || p.isCreative() || p.isSpectator()) continue;
@@ -1059,7 +1366,7 @@ public class GoblinEntity extends Monster {
                 tickPossessedBodyToysAndClimax(srvLevel);
                 if (state == STATE_POSSESSED_FLEE) {
                     tickFleeAlertState(srvLevel);
-                } else if (!isClimaxing() && victimPlayerUuid != null) {
+                } else if (!isClimaxLevel2() && victimPlayerUuid != null) {
                     ServerPlayer victim = srvLevel.getServer().getPlayerList().getPlayer(victimPlayerUuid);
                     if (victim != null && victim.isAlive() && !victim.isCreative() && !victim.isSpectator()
                             && victim.level() == srvLevel) {
@@ -1071,7 +1378,9 @@ public class GoblinEntity extends Monster {
                 }
             }
             default -> {
-                if (isClimaxing()) setClimaxing(false);
+                if (getClimaxLevel() != 0) setClimaxLevel(0);
+                if (isForcedCrouching()) setForcedCrouching(false);
+                clearClimaxAttributeModifiers();
             }
         }
     }
@@ -1143,8 +1452,9 @@ public class GoblinEntity extends Monster {
             this.setGoblinState(STATE_CONTROLLING_PLAYER);
             BodyContents bc = getCurrentControlledBodyContents(player);
             int lewdLv = getCurrentControlledBodyLewdness(player);
-            this.climaxCountdownTicks = rollNextClimaxIntervalTicks(lewdLv, bc);
+            this.climaxCountdownTicks = lewdLv > 0 ? rollNextClimaxIntervalTicks(lewdLv, bc) : -1;
             this.climaxDurationTicks = 0;
+            this.climaxAmp = 0;
             this.hostWanderYaw = player.getYRot();
             BodyLogicHandler.syncPostTrainState(player);
             srvLevel.playSound(null, player.blockPosition(),
@@ -1161,7 +1471,7 @@ public class GoblinEntity extends Monster {
             this.hostUuid = null;
             this.setHostEntityId(-1);
             this.setGoblinState(STATE_FREE);
-            this.setClimaxing(false);
+            this.setClimaxLevel(0);
             if (host instanceof ServerPlayer sp) BodyLogicHandler.syncPostTrainState(sp);
             return;
         }
@@ -1172,18 +1482,22 @@ public class GoblinEntity extends Monster {
         tickClimaxBehaviorOnHostPlayer(srvLevel, player);
 
         if (this.tickCount % 20 == 0) {
-            if (isClimaxing()) {
-                player.displayClientMessage(Component.literal("§d§l哥布林在你的身体里高潮失能了！按 B 键脱离身体反击！"), true);
+            if (isClimaxLevel2()) {
+                player.displayClientMessage(Component.literal("§d§l哥布林在你的身体里高潮 II 失能了！按 B 键脱离身体反击！"), true);
+            } else if (isClimaxing()) {
+                player.displayClientMessage(Component.literal("§d§l哥布林在你的身体里高潮 I 腿软了！按 B 键脱离身体反击！"), true);
             } else {
                 player.displayClientMessage(Component.literal("§c§l哥布林已接管身体控制权！按 B 键脱离身体反击！"), true);
             }
         }
 
-        if (isClimaxing()) {
+        if (isClimaxLevel2()) {
             player.setDeltaMovement(0.0, Math.min(0.0, player.getDeltaMovement().y), 0.0);
             player.hurtMarked = true;
             return;
         }
+
+        double speedScale = isClimaxing() ? 0.55 : 1.0;
 
         ServerPlayer nearbyTarget = null;
         double bestDistSq = 144.0;
@@ -1205,7 +1519,7 @@ public class GoblinEntity extends Monster {
             player.setYHeadRot(targetYaw);
             player.yBodyRot = targetYaw;
             if (horiz > 1.8) {
-                double spd = 0.24;
+                double spd = 0.24 * speedScale;
                 player.setDeltaMovement((diff.x / horiz) * spd, player.getDeltaMovement().y, (diff.z / horiz) * spd);
                 player.hurtMarked = true;
             }
@@ -1219,8 +1533,8 @@ public class GoblinEntity extends Monster {
                 this.hostWanderYaw = (this.hostWanderYaw + (this.random.nextFloat() - 0.5F) * 140.0F) % 360.0F;
             }
             double rad = Math.toRadians(this.hostWanderYaw);
-            double fx = -Math.sin(rad) * 0.14;
-            double fz = Math.cos(rad) * 0.14;
+            double fx = -Math.sin(rad) * 0.14 * speedScale;
+            double fz = Math.cos(rad) * 0.14 * speedScale;
             player.setYRot(this.hostWanderYaw);
             player.setYHeadRot(this.hostWanderYaw);
             player.yBodyRot = this.hostWanderYaw;
@@ -1259,29 +1573,33 @@ public class GoblinEntity extends Monster {
 
     @Override
     public boolean doHurtTarget(Entity target) {
-        if (isClimaxing() || isAttachedToHost() || getGoblinState() == STATE_POSSESSED_FLEE) {
+        if (isClimaxLevel2() || isAttachedToHost() || getGoblinState() == STATE_POSSESSED_FLEE) {
             return false;
         }
         boolean hit = super.doHurtTarget(target);
-        if (hit && !this.level().isClientSide
-                && getGoblinState() == STATE_FREE
-                && this.clingCooldownTicks <= 0
-                && target instanceof ServerPlayer sp
-                && sp.isAlive()
-                && !sp.isCreative()
-                && !sp.isSpectator()
-                && sp.getData(YsmBodyMod.PLAYER_BODY).hasBody()
-                && !BodyLogicHandler.isInTrainingPod(sp)
-                && sp.getHealth() <= sp.getMaxHealth() * 0.5F
-                && BodyLogicHandler.findGoblinOnPlayer(sp) == null) {
-            startClingingToPlayer(sp);
+        if (hit && !this.level().isClientSide && this.level() instanceof ServerLevel srvLevel) {
+            if (isPossessingBodyEntity()) {
+                tryTriggerChestplateClimax(srvLevel, 0.10F, "穿着洗脑员战斗服攻击");
+                addPossessedLewdArousal(srvLevel, getCurrentControlledBodyLewdness(null), 10);
+            }
+            if (getGoblinState() == STATE_FREE
+                    && this.clingCooldownTicks <= 0
+                    && target instanceof ServerPlayer sp
+                    && sp.isAlive()
+                    && !sp.isCreative()
+                    && !sp.isSpectator()
+                    && sp.getData(YsmBodyMod.PLAYER_BODY).hasBody()
+                    && !BodyLogicHandler.isInTrainingPod(sp)
+                    && sp.getHealth() <= sp.getMaxHealth() * 0.5F
+                    && BodyLogicHandler.findGoblinOnPlayer(sp) == null) {
+                startClingingToPlayer(sp);
+            }
         }
         return hit;
     }
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        // 普通哥布林形态（非高潮）格挡所有远程攻击（箭矢/三叉戟/投掷物）
         if (!this.level().isClientSide
                 && getGoblinState() == STATE_FREE
                 && !isClimaxing()
@@ -1297,8 +1615,7 @@ public class GoblinEntity extends Monster {
         boolean result = super.hurt(source, amount);
         if (result && !this.level().isClientSide
                 && getGoblinState() == STATE_POSSESSED_FLEE
-                && !isClimaxing()) {
-            // 待机时遭到攻击立即受惊逃跑
+                && !isClimaxLevel2()) {
             this.fleeAlerted = true;
         }
         return result;
@@ -1310,7 +1627,6 @@ public class GoblinEntity extends Monster {
             WildBodySavedData.get(srvLevel).removeEntity(this.getUUID());
             flushDynamicToyStateIntoBodyStack();
 
-            // 1. 若正在抱住/控制玩家，立即释放玩家控制状态
             if (getGoblinState() == STATE_CLINGING_PLAYER || getGoblinState() == STATE_CONTROLLING_PLAYER) {
                 Entity host = resolveHostEntity(srvLevel);
                 this.hostUuid = null;
@@ -1320,14 +1636,12 @@ public class GoblinEntity extends Monster {
                     BodyLogicHandler.syncPostTrainState(sp);
                 }
             }
-            // 2. 若正在抱着空体怪，恢复空体怪为普通形态
             if (getGoblinState() == STATE_RIDING_HOLLOW) {
                 Entity host = resolveHostEntity(srvLevel);
                 if (host instanceof HollowBodyEntity hollow && hollow.isAlive()) {
                     hollow.releaseGoblinController();
                 }
             }
-            // 3. 若正夺舍着玩家身体，完好无损地把身体实体和抢走的武器掉落在原地
             ItemStack possessed = getPossessedBodyStack();
             if (!possessed.isEmpty()) {
                 BodyEntity droppedBody = new BodyEntity(YsmBodyMod.BODY_ENTITY.get(), srvLevel);
@@ -1414,13 +1728,17 @@ public class GoblinEntity extends Monster {
         flushDynamicToyStateIntoBodyStack();
         super.addAdditionalSaveData(tag);
         tag.putInt("GoblinState", getGoblinState());
-        tag.putBoolean("Climaxing", isClimaxing());
+        tag.putInt("ClimaxLevel", getClimaxLevel());
+        tag.putBoolean("ForcedCrouch", isForcedCrouching());
         tag.putBoolean("FleeAlerted", fleeAlerted);
         tag.putInt("ClimaxCountdown", climaxCountdownTicks);
         tag.putInt("ClimaxDuration", climaxDurationTicks);
         tag.putInt("ClimaxAmp", climaxAmp);
         tag.putInt("EggClimaxCooldown", eggClimaxCooldownTicks);
         tag.putInt("PostClimaxImmunity", postClimaxImmunityTicks);
+        tag.putInt("PostTrainWeakTicks", postTrainWeakTicks);
+        tag.putInt("PostTrainAfterglowTicks", postTrainAfterglowTicks);
+        tag.putInt("LewdArousal", lewdArousal);
         tag.putBoolean("CharmClimaxActive", charmClimaxActive);
         tag.putBoolean("EggClimaxSustained", eggClimaxSustained);
         tag.putInt("LiveBellChance", liveBellChance);
@@ -1447,13 +1765,21 @@ public class GoblinEntity extends Monster {
             st = STATE_FREE;
         }
         setGoblinState(st);
-        setClimaxing(tag.getBoolean("Climaxing"));
+        if (tag.contains("ClimaxLevel")) {
+            setClimaxLevel(tag.getInt("ClimaxLevel"));
+        } else if (tag.getBoolean("Climaxing")) {
+            setClimaxLevel(tag.getInt("ClimaxAmp") >= 1 ? 2 : 1);
+        }
+        setForcedCrouching(tag.getBoolean("ForcedCrouch"));
         this.fleeAlerted = !tag.contains("FleeAlerted") || tag.getBoolean("FleeAlerted");
         this.climaxCountdownTicks = tag.contains("ClimaxCountdown") ? tag.getInt("ClimaxCountdown") : -1;
         this.climaxDurationTicks = tag.getInt("ClimaxDuration");
         this.climaxAmp = tag.getInt("ClimaxAmp");
         this.eggClimaxCooldownTicks = tag.contains("EggClimaxCooldown") ? tag.getInt("EggClimaxCooldown") : -1;
         this.postClimaxImmunityTicks = tag.getInt("PostClimaxImmunity");
+        this.postTrainWeakTicks = Math.max(0, tag.getInt("PostTrainWeakTicks"));
+        this.postTrainAfterglowTicks = Math.max(0, tag.getInt("PostTrainAfterglowTicks"));
+        this.lewdArousal = Math.max(0, Math.min(100, tag.getInt("LewdArousal")));
         this.charmClimaxActive = tag.getBoolean("CharmClimaxActive");
         this.eggClimaxSustained = tag.getBoolean("EggClimaxSustained");
         this.liveBellChance = tag.contains("LiveBellChance") ? tag.getInt("LiveBellChance") : -1;
@@ -1486,12 +1812,12 @@ public class GoblinEntity extends Monster {
 
         @Override
         public boolean canUse() {
-            return goblin.getGoblinState() == STATE_FREE && !goblin.isClimaxing() && super.canUse();
+            return goblin.getGoblinState() == STATE_FREE && !goblin.isClimaxLevel2() && super.canUse();
         }
 
         @Override
         public boolean canContinueToUse() {
-            return goblin.getGoblinState() == STATE_FREE && !goblin.isClimaxing() && super.canContinueToUse();
+            return goblin.getGoblinState() == STATE_FREE && !goblin.isClimaxLevel2() && super.canContinueToUse();
         }
     }
 
@@ -1505,9 +1831,8 @@ public class GoblinEntity extends Monster {
 
         @Override
         public boolean canUse() {
-            // 逃跑待机时不要自动转头锁定玩家，保持自然随机张望，等玩家真正进入视野才被发现
             if (goblin.getGoblinState() == STATE_POSSESSED_FLEE) return false;
-            return !goblin.isClimaxing() && super.canUse();
+            return !goblin.isClimaxLevel2() && super.canUse();
         }
     }
 
@@ -1522,7 +1847,7 @@ public class GoblinEntity extends Monster {
         @Override
         public boolean canUse() {
             int st = goblin.getGoblinState();
-            if (goblin.isClimaxing() || goblin.stunTicks > 0) return false;
+            if (goblin.isClimaxLevel2() || goblin.stunTicks > 0) return false;
             if (st != STATE_FREE && st != STATE_POSSESSED_ATTACK) return false;
             return super.canUse();
         }
@@ -1530,7 +1855,7 @@ public class GoblinEntity extends Monster {
         @Override
         public boolean canContinueToUse() {
             int st = goblin.getGoblinState();
-            if (goblin.isClimaxing() || goblin.stunTicks > 0) return false;
+            if (goblin.isClimaxLevel2() || goblin.stunTicks > 0) return false;
             if (st != STATE_FREE && st != STATE_POSSESSED_ATTACK) return false;
             return super.canContinueToUse();
         }
@@ -1548,7 +1873,7 @@ public class GoblinEntity extends Monster {
 
         @Override
         public boolean canUse() {
-            if (goblin.getGoblinState() != STATE_FREE || goblin.seekBodyTicks <= 0 || goblin.isClimaxing()) {
+            if (goblin.getGoblinState() != STATE_FREE || goblin.seekBodyTicks <= 0 || goblin.isClimaxLevel2()) {
                 return false;
             }
             if (!(goblin.level() instanceof ServerLevel srvLevel)) return false;
@@ -1579,7 +1904,7 @@ public class GoblinEntity extends Monster {
         public boolean canContinueToUse() {
             return goblin.getGoblinState() == STATE_FREE
                     && goblin.seekBodyTicks > 0
-                    && !goblin.isClimaxing()
+                    && !goblin.isClimaxLevel2()
                     && targetBody != null
                     && targetBody.isAlive();
         }
@@ -1627,14 +1952,14 @@ public class GoblinEntity extends Monster {
         public boolean canUse() {
             return goblin.getGoblinState() == STATE_POSSESSED_FLEE
                     && goblin.fleeAlerted
-                    && !goblin.isClimaxing();
+                    && !goblin.isClimaxLevel2();
         }
 
         @Override
         public boolean canContinueToUse() {
             return goblin.getGoblinState() == STATE_POSSESSED_FLEE
                     && goblin.fleeAlerted
-                    && !goblin.isClimaxing();
+                    && !goblin.isClimaxLevel2();
         }
 
         @Override
@@ -1644,7 +1969,7 @@ public class GoblinEntity extends Monster {
 
         @Override
         public void tick() {
-            if (goblin.isClimaxing() || !goblin.fleeAlerted) {
+            if (goblin.isClimaxLevel2() || !goblin.fleeAlerted) {
                 goblin.getNavigation().stop();
                 return;
             }
