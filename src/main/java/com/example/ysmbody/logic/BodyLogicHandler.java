@@ -11,6 +11,7 @@ import com.example.ysmbody.entity.BodyEntity;
 import com.example.ysmbody.block.BodyPodBlock;
 import com.example.ysmbody.block.BodyPodBlockEntity;
 import com.example.ysmbody.block.LoveJuiceCollectorBlockEntity;
+import com.example.ysmbody.entity.GoblinEntity;
 import com.example.ysmbody.entity.HollowBodyEntity;
 import com.example.ysmbody.entity.PodSeatEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -571,11 +572,39 @@ public class BodyLogicHandler {
         return 0;
     }
 
+    @org.jetbrains.annotations.Nullable
+    public static GoblinEntity findGoblinOnPlayer(ServerPlayer player) {
+        if (player == null) return null;
+        ServerLevel srvLevel = player.serverLevel();
+        List<GoblinEntity> goblins = srvLevel.getEntitiesOfClass(
+                GoblinEntity.class,
+                player.getBoundingBox().inflate(6.0),
+                g -> g.isAlive()
+                        && g.getHostEntityId() == player.getId()
+                        && (g.getGoblinState() == GoblinEntity.STATE_CLINGING_PLAYER
+                        || g.getGoblinState() == GoblinEntity.STATE_CONTROLLING_PLAYER)
+        );
+        return goblins.isEmpty() ? null : goblins.get(0);
+    }
+
+    public static boolean isGoblinControlling(Player player) {
+        if (player == null) return false;
+        if (player instanceof ServerPlayer sp) {
+            GoblinEntity g = findGoblinOnPlayer(sp);
+            return g != null && g.getGoblinState() == GoblinEntity.STATE_CONTROLLING_PLAYER;
+        }
+        return player.getData(YsmBodyMod.PLAYER_BODY).getGoblinControlState() == 2;
+    }
+
     public static boolean cannotLeaveBody(Player player) {
-        return hasBindingCurse(player)
-                || hasSoulBinding(player)
-                || isInTrainingPod(player)
-                || hasPostTrainBinding(player)
+        if (hasBindingCurse(player) || isInTrainingPod(player) || hasPostTrainBinding(player)) {
+            return true;
+        }
+        // 被哥布林接管身体控制权时，允许玩家脱离身体反击（除非被神秘图腾诅咒或在洗脑舱中）
+        if (isGoblinControlling(player)) {
+            return false;
+        }
+        return hasSoulBinding(player)
                 || (getBodyLewdnessLevel(player) >= 21 && player.hasEffect(YsmBodyMod.CLIMAX_EFFECT));
     }
 
@@ -586,6 +615,12 @@ public class BodyLogicHandler {
             BodyContents bc = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
             if (bc != null) livePts = bc.lewdnessPoints();
         }
+        GoblinEntity g = findGoblinOnPlayer(player);
+        int goblinState = 0;
+        if (g != null) {
+            goblinState = (g.getGoblinState() == GoblinEntity.STATE_CONTROLLING_PLAYER) ? 2 : 1;
+        }
+        att.setGoblinControlState(goblinState);
         PacketDistributor.sendToPlayer(player, new SyncPostTrainStatePayload(
                 att.getPostTrainWeakTicks(),
                 att.getPostTrainAfterglowTicks(),
@@ -593,7 +628,8 @@ public class BodyLogicHandler {
                 att.getHolyWaterUnlockTicks(),
                 livePts,
                 att.getStoredClimaxTicks(),
-                att.getFixedDildoPosLong()
+                att.getFixedDildoPosLong(),
+                goblinState
         ));
     }
 
@@ -1325,9 +1361,17 @@ public class BodyLogicHandler {
         ItemStack bodyStack = att.getEquippedBody();
         if (bodyStack.isEmpty()) return false;
 
+        GoblinEntity attachedGoblin = findGoblinOnPlayer(player);
+        boolean goblinControllingNow = attachedGoblin != null
+                && attachedGoblin.getGoblinState() == GoblinEntity.STATE_CONTROLLING_PLAYER;
         BodyContents contents = bodyStack.get(YsmBodyMod.BODY_CONTENTS.get());
-        if (!ignoreCurse && (hasSoulBinding(player) || isInTrainingPod(player) || hasPostTrainBinding(player) || (contents != null && contents.bindingCursed()))) {
-            return false;
+        if (!ignoreCurse) {
+            if (isInTrainingPod(player) || hasPostTrainBinding(player) || (contents != null && contents.bindingCursed())) {
+                return false;
+            }
+            if (!goblinControllingNow && hasSoulBinding(player)) {
+                return false;
+            }
         }
 
         att.setEquippedBody(ItemStack.EMPTY);
@@ -1451,6 +1495,18 @@ public class BodyLogicHandler {
                 level.addFreshEntity(specDrop);
             }
             level.sendParticles(ParticleTypes.POOF, spawnPos.x, spawnPos.y + 0.9, spawnPos.z, 18, 0.35, 0.5, 0.35, 0.04);
+        } else if (goblinControllingNow && attachedGoblin != null && attachedGoblin.isAlive()) {
+            handledHollowOrPod = true;
+            // 从玩家主手或快捷栏夺取最强近战武器，由哥布林拿着玩家身体与武器攻击玩家（击败哥布林后 100% 完整返还）
+            ItemStack snatchedWeapon = snatchBestMeleeWeaponForGoblin(player);
+            attachedGoblin.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, player.getYRot(), 0.0F);
+            attachedGoblin.takeOverDetachedPlayerBody(packedBody, snatchedWeapon, player, GoblinEntity.STATE_POSSESSED_ATTACK);
+            // 把脱离后的史莱姆玩家往后轻推一小段，方便立刻反击
+            float yawRad = (float) Math.toRadians(player.getYRot());
+            double pushX = -Math.sin(yawRad) * 0.45;
+            double pushZ = Math.cos(yawRad) * 0.45;
+            player.setDeltaMovement(pushX, 0.25, pushZ);
+            player.hurtMarked = true;
         } else if (player.getVehicle() instanceof PodSeatEntity seat
                 && level.getBlockEntity(seat.getPodPos()) instanceof BodyPodBlockEntity podBe
                 && podBe.getStoredBody().isEmpty()) {
@@ -1518,6 +1574,42 @@ public class BodyLogicHandler {
             player.getPersistentData().putInt("YsmBlackHoleEjectTicks", 8);
         }
         return true;
+    }
+
+    private static double scoreWeaponStack(ItemStack st) {
+        if (st == null || st.isEmpty()) return 0.0;
+        if (st.getItem() instanceof net.minecraft.world.item.SwordItem) return 10.0 + st.getDamageValue() * 0.0001;
+        if (st.getItem() instanceof net.minecraft.world.item.AxeItem) return 9.0;
+        if (st.getItem() instanceof net.minecraft.world.item.TridentItem) return 9.5;
+        if (st.getItem() instanceof net.minecraft.world.item.MaceItem) return 11.0;
+        return 0.0;
+    }
+
+    private static ItemStack snatchBestMeleeWeaponForGoblin(ServerPlayer player) {
+        Inventory inv = player.getInventory();
+        ItemStack main = player.getMainHandItem();
+        if (scoreWeaponStack(main) > 0.0) {
+            ItemStack taken = main.copyWithCount(1);
+            main.shrink(1);
+            return taken;
+        }
+        int bestSlot = -1;
+        double bestScore = 0.0;
+        for (int i = 0; i < 9; i++) {
+            ItemStack st = inv.getItem(i);
+            double sc = scoreWeaponStack(st);
+            if (sc > bestScore) {
+                bestScore = sc;
+                bestSlot = i;
+            }
+        }
+        if (bestSlot >= 0) {
+            ItemStack st = inv.getItem(bestSlot);
+            ItemStack taken = st.copyWithCount(1);
+            st.shrink(1);
+            return taken;
+        }
+        return ItemStack.EMPTY;
     }
 
     private static void loadBodySlotsIntoPlayer(ServerPlayer player, BodyContents contents) {
@@ -3140,7 +3232,7 @@ public class BodyLogicHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onBrainwashPodBlockBreak(BlockEvent.BreakEvent event) {
-        if (isInBrainwashPodSeat(event.getPlayer())) {
+        if (isInBrainwashPodSeat(event.getPlayer()) || isGoblinControlling(event.getPlayer())) {
             event.setCanceled(true);
             return;
         }
@@ -3154,7 +3246,7 @@ public class BodyLogicHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onBrainwashPodLeftClick(PlayerInteractEvent.LeftClickBlock event) {
-        if (isInBrainwashPodSeat(event.getEntity())) {
+        if (isInBrainwashPodSeat(event.getEntity()) || isGoblinControlling(event.getEntity())) {
             event.setCanceled(true);
             return;
         }
@@ -3165,7 +3257,7 @@ public class BodyLogicHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onBrainwashPodRightClickItem(PlayerInteractEvent.RightClickItem event) {
-        if (isInBrainwashPodSeat(event.getEntity())) {
+        if (isInBrainwashPodSeat(event.getEntity()) || isGoblinControlling(event.getEntity())) {
             event.setCancellationResult(InteractionResult.FAIL);
             event.setCanceled(true);
         }
@@ -3174,6 +3266,11 @@ public class BodyLogicHandler {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onBrainwashPodRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         Player player = event.getEntity();
+        if (isGoblinControlling(player)) {
+            event.setCancellationResult(InteractionResult.FAIL);
+            event.setCanceled(true);
+            return;
+        }
         if (!isInBrainwashPodSeat(player)) return;
         PodSeatEntity seat = (PodSeatEntity) player.getVehicle();
         BlockPos clickedPos = event.getPos();
@@ -3207,7 +3304,7 @@ public class BodyLogicHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onBrainwashPodEntityInteract(PlayerInteractEvent.EntityInteract event) {
-        if (isInBrainwashPodSeat(event.getEntity())) {
+        if (isInBrainwashPodSeat(event.getEntity()) || isGoblinControlling(event.getEntity())) {
             event.setCancellationResult(InteractionResult.FAIL);
             event.setCanceled(true);
         }
@@ -3215,7 +3312,7 @@ public class BodyLogicHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onBrainwashPodEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
-        if (isInBrainwashPodSeat(event.getEntity())) {
+        if (isInBrainwashPodSeat(event.getEntity()) || isGoblinControlling(event.getEntity())) {
             event.setCancellationResult(InteractionResult.FAIL);
             event.setCanceled(true);
         }
@@ -3429,6 +3526,10 @@ public class BodyLogicHandler {
     public static void onChestplateJump(LivingEvent.LivingJumpEvent event) {
         if (event.getEntity() instanceof ServerPlayer player && !player.level().isClientSide) {
             PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
+            GoblinEntity clingingGoblin = findGoblinOnPlayer(player);
+            if (clingingGoblin != null && clingingGoblin.getGoblinState() == GoblinEntity.STATE_CLINGING_PLAYER) {
+                clingingGoblin.onHostJump(player);
+            }
             if (att.isOnFixedDildo()) {
                 leaveFixedDildo(player, false);
             }

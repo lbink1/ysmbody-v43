@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    [
+      {
+        "item": "ysmbody:holy_water"
+      },
+      {
+        "item": "ysmbody:custom_holy_water"
+      }
+    ],
+    {
+      "item": "ysmbody:dispel_charm"
+    }
+  ],
+  "result": {
+    "id": "ysmbody:cleansing_potion",
+    "count": 1
+  }
+}

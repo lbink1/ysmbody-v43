@@ -156,6 +156,7 @@ public class ClientEvents {
             event.registerEntityRenderer(YsmBodyMod.BODY_ENTITY.get(), BodyEntityRenderer::new);
             event.registerEntityRenderer(YsmBodyMod.HOLLOW_BODY_ENTITY.get(), HollowBodyRenderer::new);
             event.registerEntityRenderer(YsmBodyMod.CLIMAX_ARCHER_ENTITY.get(), ClimaxArcherRenderer::new);
+            event.registerEntityRenderer(YsmBodyMod.GOBLIN_ENTITY.get(), GoblinRenderer::new);
             event.registerEntityRenderer(YsmBodyMod.POD_SEAT_ENTITY.get(), NoopRenderer::new);
             event.registerBlockEntityRenderer(YsmBodyMod.BODY_POD_BE.get(), BodyPodRenderer::new);
         }
@@ -400,6 +401,18 @@ public class ClientEvents {
             return;
         }
         PlayerBodyAttachment att = p.getData(YsmBodyMod.PLAYER_BODY);
+        if (att.getGoblinControlState() == 2) {
+            var inp = event.getInput();
+            inp.up = false;
+            inp.down = false;
+            inp.left = false;
+            inp.right = false;
+            inp.forwardImpulse = 0.0F;
+            inp.leftImpulse = 0.0F;
+            inp.shiftKeyDown = false;
+            inp.jumping = false;
+            return;
+        }
         if (att.isOnFixedDildo()) {
             var inp = event.getInput();
             if (inp.jumping) {
@@ -431,6 +444,11 @@ public class ClientEvents {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) {
+            if (mc.player.getData(YsmBodyMod.PLAYER_BODY).getGoblinControlState() == 2 && mc.options != null) {
+                mc.options.keyAttack.setDown(false);
+                mc.options.keyUse.setDown(false);
+                mc.options.keySprint.setDown(false);
+            }
             if (struggleDebounceTicks > 0) struggleDebounceTicks--;
             if (podBurstFlashTicks > 0) podBurstFlashTicks--;
 

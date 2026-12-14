@@ -209,14 +209,17 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
                     if (BodyLogicHandler.isInTrainingPod(mc.player)) {
                         detachBtn.setMessage(Component.literal("§d♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡♡"));
                         detachBtn.active = false;
+                    } else if (contents.bindingCursed()) {
+                        detachBtn.setMessage(Component.literal("§c此身体已被诅咒，无法脱离附身"));
+                        detachBtn.active = false;
+                    } else if (att.getGoblinControlState() == 2) {
+                        detachBtn.setMessage(Component.literal("§c§l脱离身体反击哥布林!"));
+                        detachBtn.active = true;
                     } else if (curLewdLv >= 21 && mc.player.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) {
                         detachBtn.setMessage(Component.literal("§c高潮时无法离开这具身体"));
                         detachBtn.active = false;
                     } else if (mc.player.hasEffect(YsmBodyMod.SOUL_BINDING_EFFECT)) {
                         detachBtn.setMessage(Component.literal("§c我无法离开这具身体"));
-                        detachBtn.active = false;
-                    } else if (contents.bindingCursed()) {
-                        detachBtn.setMessage(Component.literal("§c此身体已被诅咒，无法脱离附身"));
                         detachBtn.active = false;
                     } else {
                         detachBtn.setMessage(Component.literal("脱离身体 (留在原地)"));

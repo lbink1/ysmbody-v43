@@ -148,5 +148,10 @@
     "tooltip.ysmbody.mystery_love_juice_hint_2": "经后续检验机器鉴定后将随机赋予 YSM 角色标签，且不再可叠放",
     "item.ysmbody.hollow_upgrade_blank_module": "空体怪升级空白模组",
     "tooltip.ysmbody.hollow_upgrade_blank_module_hint": "用于制作空体怪升级模块的空白基板（详细用途后续实装）",
-    "subtitles.ysmbody.nipple_bell": "乳夹铃铛声"
+    "subtitles.ysmbody.nipple_bell": "乳夹铃铛声",
+    "item.ysmbody.cleansing_potion": "洁净药水",
+    "tooltip.ysmbody.cleansing_potion_hint": "饮用后降低当前穿戴身体 1 级淫乱度，并同时附带圣水的全部净化与增益效果",
+    "entity.ysmbody.goblin": "哥布林",
+    "item.ysmbody.goblin_spawn_egg": "哥布林刷怪蛋",
+    "item.ysmbody.hollow_goblin_spawn_egg": "空体哥布林刷怪蛋"
 }

@@ -142,6 +142,9 @@ public class YsmBridge {
             if (displayName != null && !displayName.isBlank()) {
                 CLIENT_KNOWN_DISPLAY_NAMES.put(modelId, displayName);
             }
+            if (YsmModelCatalog.isShopHiddenModel(modelId, displayName != null ? displayName : CLIENT_KNOWN_DISPLAY_NAMES.get(modelId))) {
+                recordClientGoblinModel(modelId, texId);
+            }
             if (YsmModelCatalog.isHollowExcludedModel(modelId, displayName != null ? displayName : CLIENT_KNOWN_DISPLAY_NAMES.get(modelId))) {
                 if (CLIENT_KNOWN_MODELS.remove(modelId) != null) {
                     clientModelsRevision++;
@@ -421,9 +424,19 @@ public class YsmBridge {
 
             if (!targetModel.equals(currentModel) || loadedObj == null) {
                 String[] texCandidates = targetTex.isEmpty() ? new String[]{"", "default"} : new String[]{targetTex, ""};
-                String[] modelCandidates = targetModel.contains("/")
-                        ? new String[]{targetModel}
-                        : new String[]{targetModel, "custom/" + targetModel, "auth/" + targetModel, "default/" + targetModel};
+                String[] modelCandidates;
+                if ("goblin".equalsIgnoreCase(targetModel) || "_goblin".equalsIgnoreCase(targetModel)) {
+                    modelCandidates = new String[]{
+                            targetModel, "_goblin", "goblin",
+                            "custom/goblin", "auth/goblin", "default/goblin",
+                            "custom/_goblin", "auth/_goblin", "default/_goblin",
+                            "goblin.ysm", "custom/goblin.ysm", "auth/goblin.ysm"
+                    };
+                } else {
+                    modelCandidates = targetModel.contains("/")
+                            ? new String[]{targetModel}
+                            : new String[]{targetModel, "custom/" + targetModel, "auth/" + targetModel, "default/" + targetModel};
+                }
 
                 boolean loaded = false;
                 for (String mCand : modelCandidates) {
@@ -571,5 +584,363 @@ public class YsmBridge {
                 player.server.createCommandSourceStack().withSuppressedOutput().withPermission(4),
                 cmd
         );
+    }
+
+    private static volatile String clientGoblinModelId = "";
+    private static volatile String clientGoblinTextureId = "-";
+
+    public static void recordClientGoblinModel(String modelId, String texId) {
+        if (modelId == null || modelId.isBlank()) return;
+        String cleanTex = (texId == null || texId.isBlank()) ? "-" : texId;
+        if (clientGoblinModelId.isEmpty() || !"-".equals(cleanTex)) {
+            clientGoblinModelId = modelId;
+            if (!"-".equals(cleanTex)) {
+                clientGoblinTextureId = cleanTex;
+            }
+        }
+    }
+
+    public static String getClientGoblinModelId() {
+        if (clientGoblinModelId.isEmpty()) {
+            getClientLoadedModelIds();
+        }
+        return clientGoblinModelId.isEmpty() ? "goblin" : clientGoblinModelId;
+    }
+
+    public static String getClientGoblinTextureId() {
+        return clientGoblinTextureId == null || clientGoblinTextureId.isBlank() ? "-" : clientGoblinTextureId;
+    }
+
+    private static final class WeaponBoneHandle {
+        final Object bone;
+        final java.util.List<Field> listFields = new ArrayList<>();
+        final java.util.List<Object> savedLists = new ArrayList<>();
+        final java.util.List<Field> arrayFields = new ArrayList<>();
+        final java.util.List<Object> savedArrays = new ArrayList<>();
+        Method setHiddenMethod;
+        Field hiddenField;
+        boolean savedHidden = false;
+
+        WeaponBoneHandle(Object bone) {
+            this.bone = bone;
+        }
+    }
+
+    private static final Map<Object, List<WeaponBoneHandle>> GOBLIN_WEAPON_CACHE =
+            Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+    private static volatile boolean loggedGoblinBonesOnce = false;
+
+    private static boolean isCoreBodyBoneName(String low) {
+        return low.equals("root") || low.equals("all") || low.equals("main")
+                || low.equals("head") || low.equals("body") || low.equals("torso")
+                || low.equals("chest") || low.equals("waist") || low.equals("pelvis")
+                || low.equals("hip") || low.equals("hips") || low.equals("neck")
+                || low.equals("leftarm") || low.equals("rightarm") || low.equals("left_arm") || low.equals("right_arm")
+                || low.equals("leftleg") || low.equals("rightleg") || low.equals("left_leg") || low.equals("right_leg")
+                || low.equals("lefthand") || low.equals("righthand") || low.equals("left_hand") || low.equals("right_hand")
+                || low.equals("leftfoot") || low.equals("rightfoot") || low.equals("left_foot") || low.equals("right_foot")
+                || low.equals("armr") || low.equals("arml") || low.equals("legr") || low.equals("legl")
+                || low.contains("ear") || low.contains("eye") || low.contains("mouth") || low.contains("nose")
+                || low.contains("hair") || low.contains("brow") || low.contains("tail")
+                || low.contains("forearm") || low.contains("upperarm") || low.contains("shoulder")
+                || low.contains("elbow") || low.contains("wrist") || low.contains("finger") || low.contains("thumb")
+                || low.contains("thigh") || low.contains("calf") || low.contains("shin") || low.contains("knee")
+                || low.contains("cloth") || low.contains("skirt") || low.contains("pant") || low.contains("shoe")
+                || low.contains("sleeve") || low.contains("cuff") || low.contains("belt") || low.contains("loin")
+                || low.contains("dick") || low.contains("penis") || low.contains("cock") || low.contains("crotch");
+    }
+
+    private static boolean isWeaponBoneName(String rawName) {
+        if (rawName == null || rawName.isBlank()) return false;
+        String low = rawName.trim().toLowerCase(java.util.Locale.ROOT);
+        if (isCoreBodyBoneName(low)) return false;
+        String[] kws = {
+                "weapon", "sword", "dagger", "knife", "blade", "club", "stick", "axe", "hammer",
+                "spear", "lance", "staff", "wand", "mace", "shield", "bow", "gun", "tool", "prop",
+                "item", "locator", "pick", "scythe", "halberd", "katana", "bat", "cudgel", "rod",
+                "wuqi", "jian", "dao", "fu", "bang", "chui", "dun", "gong", "mao",
+                "武器", "剑", "刀", "斧", "棒", "杖", "盾", "匕首", "矛", "锤", "木棒", "道具"
+        };
+        for (String kw : kws) {
+            if (low.contains(kw)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isArmOrHandBoneName(String rawName) {
+        if (rawName == null) return false;
+        String low = rawName.trim().toLowerCase(java.util.Locale.ROOT);
+        return low.contains("arm") || low.contains("hand") || low.contains("wrist")
+                || low.contains("手") || low.contains("臂");
+    }
+
+    private static String extractBoneName(Object bone) {
+        if (bone == null) return null;
+        try {
+            for (Class<?> c = bone.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    if (f.getType() == String.class) {
+                        f.setAccessible(true);
+                        Object v = f.get(bone);
+                        if (v instanceof String s && !s.isBlank() && s.length() <= 64) {
+                            return s;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static List<Object> extractChildBones(Object bone) {
+        List<Object> children = new ArrayList<>();
+        if (bone == null) return children;
+        Class<?> boneCls = bone.getClass();
+        try {
+            for (Class<?> c = boneCls; c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    f.setAccessible(true);
+                    Object v = f.get(bone);
+                    if (v instanceof List<?> list && !list.isEmpty()) {
+                        Object first = list.get(0);
+                        if (first != null && (boneCls.isInstance(first) || first.getClass().isAssignableFrom(boneCls))) {
+                            children.addAll(list);
+                        }
+                    } else if (v != null && v.getClass().isArray() && !v.getClass().getComponentType().isPrimitive()) {
+                        Object[] arr = (Object[]) v;
+                        if (arr.length > 0 && arr[0] != null && boneCls.isInstance(arr[0])) {
+                            Collections.addAll(children, arr);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return children;
+    }
+
+    private static WeaponBoneHandle buildBoneHandle(Object bone) {
+        WeaponBoneHandle h = new WeaponBoneHandle(bone);
+        Class<?> boneCls = bone.getClass();
+        try {
+            for (Method m : boneCls.getMethods()) {
+                if (m.getParameterCount() == 1 && m.getParameterTypes()[0] == boolean.class) {
+                    String mn = m.getName().toLowerCase(java.util.Locale.ROOT);
+                    if (mn.equals("sethidden") || mn.equals("setchildrenhidden") || mn.equals("setcubeshidden")) {
+                        h.setHiddenMethod = m;
+                        break;
+                    }
+                }
+            }
+            for (Class<?> c = boneCls; c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    f.setAccessible(true);
+                    String fn = f.getName().toLowerCase(java.util.Locale.ROOT);
+                    if (f.getType() == boolean.class && (fn.equals("hidden") || fn.equals("ishidden") || fn.equals("dontrender"))) {
+                        h.hiddenField = f;
+                    }
+                    Object val = f.get(bone);
+                    if (val instanceof List<?> list && !list.isEmpty()) {
+                        Object first = list.get(0);
+                        if (first != null && !boneCls.isInstance(first)
+                                && first.getClass().getName().startsWith("com.elfmcys.yesstevemodel.")) {
+                            h.listFields.add(f);
+                            h.savedLists.add(val);
+                        }
+                    } else if (val != null && val.getClass().isArray() && !val.getClass().getComponentType().isPrimitive()) {
+                        Object[] arr = (Object[]) val;
+                        if (arr.length > 0 && arr[0] != null && !boneCls.isInstance(arr[0])
+                                && arr[0].getClass().getName().startsWith("com.elfmcys.yesstevemodel.")) {
+                            h.arrayFields.add(f);
+                            h.savedArrays.add(val);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return h;
+    }
+
+    private static void collectBoneSubtree(Object rootBone, java.util.IdentityHashMap<Object, Boolean> outSet, int depth) {
+        if (rootBone == null || depth > 8 || outSet.containsKey(rootBone)) return;
+        outSet.put(rootBone, Boolean.TRUE);
+        for (Object child : extractChildBones(rootBone)) {
+            collectBoneSubtree(child, outSet, depth + 1);
+        }
+    }
+
+    private static void scanForBoneNodes(Object obj, int depth, java.util.IdentityHashMap<Object, Boolean> visited,
+                                         Map<String, Object> namedBones) {
+        if (obj == null || depth > 5 || visited.containsKey(obj)) return;
+        Class<?> cls = obj.getClass();
+        String clsName = cls.getName();
+        if (cls.isPrimitive() || clsName.startsWith("java.lang.") || clsName.startsWith("net.minecraft.")) {
+            return;
+        }
+        visited.put(obj, Boolean.TRUE);
+
+        if (obj instanceof Map<?, ?> map) {
+            if (map.size() <= 400) {
+                for (Map.Entry<?, ?> e : map.entrySet()) {
+                    if (e.getKey() instanceof String k && e.getValue() != null
+                            && e.getValue().getClass().getName().startsWith("com.elfmcys.yesstevemodel.")) {
+                        namedBones.putIfAbsent(k, e.getValue());
+                    }
+                    scanForBoneNodes(e.getValue(), depth + 1, visited, namedBones);
+                }
+            }
+            return;
+        }
+        if (obj instanceof java.util.Collection<?> col) {
+            if (col.size() <= 400) {
+                for (Object item : col) {
+                    scanForBoneNodes(item, depth + 1, visited, namedBones);
+                }
+            }
+            return;
+        }
+        if (cls.isArray()) {
+            if (!cls.getComponentType().isPrimitive()) {
+                Object[] arr = (Object[]) obj;
+                if (arr.length <= 400) {
+                    for (Object item : arr) {
+                        scanForBoneNodes(item, depth + 1, visited, namedBones);
+                    }
+                }
+            }
+            return;
+        }
+        if (!clsName.startsWith("com.elfmcys.yesstevemodel.")) {
+            return;
+        }
+
+        String maybeName = extractBoneName(obj);
+        if (maybeName != null && !maybeName.isBlank()) {
+            namedBones.putIfAbsent(maybeName, obj);
+        }
+
+        for (Class<?> c = cls; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(obj);
+                    if (v != null) {
+                        scanForBoneNodes(v, depth + 1, visited, namedBones);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private static List<WeaponBoneHandle> findOrBuildWeaponHandles(Object loadedModel) {
+        if (loadedModel == null) return Collections.emptyList();
+        List<WeaponBoneHandle> cached = GOBLIN_WEAPON_CACHE.get(loadedModel);
+        if (cached != null) return cached;
+
+        Map<String, Object> namedBones = new LinkedHashMap<>();
+        scanForBoneNodes(loadedModel, 0, new java.util.IdentityHashMap<>(), namedBones);
+
+        java.util.IdentityHashMap<Object, Boolean> matchedBones = new java.util.IdentityHashMap<>();
+        List<String> matchedNames = new ArrayList<>();
+
+        // Tier 1: Match weapon keywords directly
+        for (Map.Entry<String, Object> e : namedBones.entrySet()) {
+            if (isWeaponBoneName(e.getKey())) {
+                collectBoneSubtree(e.getValue(), matchedBones, 0);
+                matchedNames.add(e.getKey());
+            }
+        }
+
+        // Tier 2: Fallback - any non-anatomy extra child bone mounted under arm/hand bones
+        if (matchedBones.isEmpty()) {
+            for (Map.Entry<String, Object> e : namedBones.entrySet()) {
+                if (isArmOrHandBoneName(e.getKey())) {
+                    for (Object child : extractChildBones(e.getValue())) {
+                        String cn = extractBoneName(child);
+                        if (cn != null && !isCoreBodyBoneName(cn.trim().toLowerCase(java.util.Locale.ROOT))) {
+                            collectBoneSubtree(child, matchedBones, 0);
+                            matchedNames.add(cn);
+                        }
+                    }
+                }
+            }
+        }
+
+        List<WeaponBoneHandle> handles = new ArrayList<>();
+        for (Object b : matchedBones.keySet()) {
+            WeaponBoneHandle h = buildBoneHandle(b);
+            if (!h.listFields.isEmpty() || !h.arrayFields.isEmpty() || h.setHiddenMethod != null || h.hiddenField != null) {
+                handles.add(h);
+            }
+        }
+
+        if (!loggedGoblinBonesOnce && !namedBones.isEmpty()) {
+            loggedGoblinBonesOnce = true;
+            LOGGER.info("[YsmBody] Goblin YSM bones discovered ({}): {} | weapon-hidden matched ({}): {}",
+                    namedBones.size(), namedBones.keySet(), matchedNames.size(), matchedNames);
+        }
+
+        GOBLIN_WEAPON_CACHE.put(loadedModel, handles);
+        return handles;
+    }
+
+    public static void setGoblinWeaponBonesHidden(Player dummy, boolean hide) {
+        initClient();
+        if (clientGetOptionalMethod == null || clientLoadedModelField == null || dummy == null) return;
+        try {
+            Optional<?> opt = (Optional<?>) clientGetOptionalMethod.invoke(null, dummy);
+            if (opt == null || opt.isEmpty()) return;
+            Object cap = opt.get();
+            Object loadedModel = clientLoadedModelField.get(cap);
+            if (loadedModel == null) return;
+
+            List<WeaponBoneHandle> handles = findOrBuildWeaponHandles(loadedModel);
+            for (WeaponBoneHandle h : handles) {
+                if (h.setHiddenMethod != null) {
+                    try {
+                        h.setHiddenMethod.invoke(h.bone, hide);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (h.hiddenField != null) {
+                    try {
+                        if (hide) {
+                            h.savedHidden = h.hiddenField.getBoolean(h.bone);
+                            h.hiddenField.setBoolean(h.bone, true);
+                        } else {
+                            h.hiddenField.setBoolean(h.bone, h.savedHidden);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                for (int i = 0; i < h.listFields.size(); i++) {
+                    try {
+                        Field lf = h.listFields.get(i);
+                        lf.set(h.bone, hide ? Collections.emptyList() : h.savedLists.get(i));
+                    } catch (Throwable ignored) {
+                    }
+                }
+                for (int i = 0; i < h.arrayFields.size(); i++) {
+                    try {
+                        Field af = h.arrayFields.get(i);
+                        if (hide) {
+                            Object emptyArr = java.lang.reflect.Array.newInstance(af.getType().getComponentType(), 0);
+                            af.set(h.bone, emptyArr);
+                        } else {
+                            af.set(h.bone, h.savedArrays.get(i));
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
     }
 }

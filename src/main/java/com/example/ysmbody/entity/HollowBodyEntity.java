@@ -31,7 +31,10 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
@@ -51,12 +54,18 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.UUID;
 
 public class HollowBodyEntity extends Monster {
     private static final EntityDataAccessor<ItemStack> DATA_BODY_STACK =
             SynchedEntityData.defineId(HollowBodyEntity.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<Boolean> DATA_BLACK_HOLE =
             SynchedEntityData.defineId(HollowBodyEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> DATA_GOBLIN_CONTROLLED =
+            SynchedEntityData.defineId(HollowBodyEntity.class, EntityDataSerializers.BOOLEAN);
+
+    @Nullable
+    private UUID goblinControllerUuid = null;
 
     public HollowBodyEntity(EntityType<? extends Monster> type, Level level) {
         super(type, level);
@@ -70,7 +79,7 @@ public class HollowBodyEntity extends Monster {
                 .add(Attributes.MOVEMENT_SPEED, 0.24)
                 // Same detection range as Zombie (35.0 blocks)
                 .add(Attributes.FOLLOW_RANGE, 35.0)
-                .add(Attributes.ATTACK_DAMAGE, 0.0);
+                .add(Attributes.ATTACK_DAMAGE, 1.0);
     }
 
     public static boolean checkHollowSpawnRules(
@@ -109,12 +118,14 @@ public class HollowBodyEntity extends Monster {
         super.defineSynchedData(builder);
         builder.define(DATA_BODY_STACK, ItemStack.EMPTY);
         builder.define(DATA_BLACK_HOLE, true);
+        builder.define(DATA_GOBLIN_CONTROLLED, false);
     }
 
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(1, new HollowApproachAndThrowGoal(this));
+        this.goalSelector.addGoal(1, new HollowGoblinMeleeGoal(this));
+        this.goalSelector.addGoal(2, new HollowApproachAndThrowGoal(this));
         this.goalSelector.addGoal(2, new WaterAvoidingRandomStrollGoal(this, 0.8));
         this.goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 16.0F));
         this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
@@ -303,10 +314,85 @@ public class HollowBodyEntity extends Monster {
         this.entityData.set(DATA_BLACK_HOLE, active);
     }
 
+    public boolean isGoblinControlled() {
+        return this.entityData.get(DATA_GOBLIN_CONTROLLED);
+    }
+
+    public void setGoblinControlled(boolean controlled) {
+        this.entityData.set(DATA_GOBLIN_CONTROLLED, controlled);
+    }
+
+    public void bindGoblinController(GoblinEntity goblin) {
+        this.goblinControllerUuid = goblin.getUUID();
+        this.setGoblinControlled(true);
+        this.setBlackHoleActive(false);
+        // 随机拿着剑或斧头（除了钻石和下界合金外所有材质：木、石、铁、金）
+        ItemStack[] weapons = {
+                new ItemStack(Items.WOODEN_SWORD),
+                new ItemStack(Items.STONE_SWORD),
+                new ItemStack(Items.IRON_SWORD),
+                new ItemStack(Items.GOLDEN_SWORD),
+                new ItemStack(Items.WOODEN_AXE),
+                new ItemStack(Items.STONE_AXE),
+                new ItemStack(Items.IRON_AXE),
+                new ItemStack(Items.GOLDEN_AXE)
+        };
+        ItemStack picked = weapons[this.random.nextInt(weapons.length)];
+        this.setItemSlot(EquipmentSlot.MAINHAND, picked);
+        this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
+    }
+
+    public void releaseGoblinController() {
+        this.goblinControllerUuid = null;
+        this.setGoblinControlled(false);
+        this.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        this.setBlackHoleActive(true);
+    }
+
+    private void separateFromGoblin(ServerPlayer victim) {
+        GoblinEntity controller = null;
+        if (this.level() instanceof ServerLevel srvLevel && this.goblinControllerUuid != null) {
+            Entity e = srvLevel.getEntity(this.goblinControllerUuid);
+            if (e instanceof GoblinEntity g && g.isAlive()) {
+                controller = g;
+            }
+        }
+        releaseGoblinController();
+        // 立刻变成普通空体怪并朝玩家扔排泄药水，同时开启黑洞吸人
+        if (victim != null && victim.isAlive()) {
+            this.throwPrankPotionAt(victim);
+        }
+        // 哥布林脱离空体怪，准备夺舍地上玩家的身体并逃跑
+        if (controller != null) {
+            controller.detachFromHollowAndSeekBody(victim);
+        }
+    }
+
+    @Override
+    public boolean doHurtTarget(Entity target) {
+        if (!isGoblinControlled()) return false;
+        boolean hit = super.doHurtTarget(target);
+        if (hit && !this.level().isClientSide
+                && target instanceof ServerPlayer sp
+                && sp.isAlive()
+                && !sp.isCreative()
+                && !sp.isSpectator()
+                && sp.getHealth() <= sp.getMaxHealth() * 0.5F) {
+            separateFromGoblin(sp);
+        }
+        return hit;
+    }
+
     @Override
     public void tick() {
         super.tick();
         if (!this.level().isClientSide && this.level() instanceof ServerLevel srvLevel) {
+            if (isGoblinControlled() && this.tickCount % 10 == 0) {
+                Entity ctrl = this.goblinControllerUuid != null ? srvLevel.getEntity(this.goblinControllerUuid) : null;
+                if (!(ctrl instanceof GoblinEntity g) || !g.isAlive() || g.getGoblinState() != GoblinEntity.STATE_RIDING_HOLLOW) {
+                    releaseGoblinController();
+                }
+            }
             if (getBodyStack().isEmpty()) {
                 ensureInitializedBody(srvLevel);
             } else if (this.tickCount % 40 == 5) {
@@ -392,6 +478,10 @@ public class HollowBodyEntity extends Monster {
             tag.put("BodyStack", stack.save(this.registryAccess()));
         }
         tag.putBoolean("BlackHoleActive", isBlackHoleActive());
+        tag.putBoolean("GoblinControlled", isGoblinControlled());
+        if (goblinControllerUuid != null) {
+            tag.putUUID("GoblinControllerUuid", goblinControllerUuid);
+        }
     }
 
     @Override
@@ -402,6 +492,12 @@ public class HollowBodyEntity extends Monster {
         }
         if (tag.contains("BlackHoleActive")) {
             setBlackHoleActive(tag.getBoolean("BlackHoleActive"));
+        }
+        if (tag.contains("GoblinControlled")) {
+            setGoblinControlled(tag.getBoolean("GoblinControlled"));
+        }
+        if (tag.hasUUID("GoblinControllerUuid")) {
+            this.goblinControllerUuid = tag.getUUID("GoblinControllerUuid");
         }
     }
 
@@ -416,8 +512,14 @@ public class HollowBodyEntity extends Monster {
 
         @Override
         public boolean canUse() {
+            if (mob.isGoblinControlled()) return false;
             LivingEntity target = mob.getTarget();
             return target != null && target.isAlive() && !(target instanceof Player p && (p.isSpectator() || p.isCreative()));
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return !mob.isGoblinControlled() && canUse();
         }
 
         @Override
@@ -449,6 +551,25 @@ public class HollowBodyEntity extends Monster {
                     throwCooldown = 12;
                 }
             }
+        }
+    }
+
+    private static class HollowGoblinMeleeGoal extends MeleeAttackGoal {
+        private final HollowBodyEntity hollow;
+
+        public HollowGoblinMeleeGoal(HollowBodyEntity hollow) {
+            super(hollow, 1.15, true);
+            this.hollow = hollow;
+        }
+
+        @Override
+        public boolean canUse() {
+            return hollow.isGoblinControlled() && super.canUse();
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return hollow.isGoblinControlled() && super.canContinueToUse();
         }
     }
 }

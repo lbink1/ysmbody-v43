@@ -12,7 +12,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
@@ -78,6 +80,33 @@ public class YsmDummyRenderer {
             MultiBufferSource buffer,
             int packedLight
     ) {
+        return renderYsmModelExtended(
+                instanceKey, contents, yaw, headYawOffset, headPitch, crouching, extraAnim,
+                freezeAnimation, frozenFrameTick, walkSpeed, walkPosition,
+                ItemStack.EMPTY, 0.0F, false, partialTick, poseStack, buffer, packedLight
+        );
+    }
+
+    public static boolean renderYsmModelExtended(
+            String instanceKey,
+            BodyContents contents,
+            float yaw,
+            float headYawOffset,
+            float headPitch,
+            boolean crouching,
+            String extraAnim,
+            boolean freezeAnimation,
+            int frozenFrameTick,
+            float walkSpeed,
+            float walkPosition,
+            ItemStack mainHandItem,
+            float attackSwing,
+            boolean hideGoblinWeapons,
+            float partialTick,
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            int packedLight
+    ) {
         init();
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || getYsmRendererMethod == null || renderYsmPlayerMethod == null) {
@@ -106,6 +135,11 @@ public class YsmDummyRenderer {
             dummy.setDeltaMovement(Vec3.ZERO);
             dummy.bob = 0.0F;
             dummy.oBob = 0.0F;
+            dummy.setItemSlot(EquipmentSlot.MAINHAND, mainHandItem == null ? ItemStack.EMPTY : mainHandItem);
+            dummy.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+            dummy.attackAnim = attackSwing;
+            dummy.oAttackAnim = attackSwing;
+            dummy.swinging = attackSwing > 0.01F;
 
             // Map standard YSM action names to entity pose/motion states so they evaluate properly!
             String animToPlay = extraAnim == null ? "" : extraAnim;
@@ -128,7 +162,7 @@ public class YsmDummyRenderer {
                 dummy.setDeltaMovement(0.0, 0.35, 0.0);
                 animToPlay = "";
             } else if ("walk".equals(animToPlay)) {
-                dummy.setPose(Pose.STANDING);
+                dummy.setPose(isCrouch ? Pose.CROUCHING : Pose.STANDING);
                 float spd = walkSpeed > 0.01F ? walkSpeed : 0.65F;
                 dummy.walkAnimation.setSpeed(spd);
                 dummy.walkAnimation.update(spd * 0.45F, 1.0F);
@@ -179,8 +213,16 @@ public class YsmDummyRenderer {
 
             Object renderer = getYsmRendererMethod.invoke(null);
             if (renderer != null) {
-                renderYsmPlayerMethod.invoke(renderer, dummy, yaw, freezeAnimation ? 0.0F : partialTick, poseStack, buffer, packedLight);
-                // 必须在 render 执行后再复检一次：YSM 往往在真正渲染时才会把无效模型回退到 defaultModelRef
+                if (hideGoblinWeapons) {
+                    YsmBridge.setGoblinWeaponBonesHidden(dummy, true);
+                }
+                try {
+                    renderYsmPlayerMethod.invoke(renderer, dummy, yaw, freezeAnimation ? 0.0F : partialTick, poseStack, buffer, packedLight);
+                } finally {
+                    if (hideGoblinWeapons) {
+                        YsmBridge.setGoblinWeaponBonesHidden(dummy, false);
+                    }
+                }
                 return loadedNonDefault && YsmBridge.isPlayerLoadedNonDefault(dummy);
             }
         } catch (Throwable ignored) {

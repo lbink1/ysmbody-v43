@@ -1,3 +1,21 @@
 {
-  "type": "ysmbody:saintess_potion_crafting"
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    [
+      {
+        "item": "ysmbody:holy_water"
+      },
+      {
+        "item": "ysmbody:custom_holy_water"
+      }
+    ],
+    {
+      "item": "ysmbody:lewdness_clarity_charm"
+    }
+  ],
+  "result": {
+    "id": "ysmbody:saintess_potion",
+    "count": 1
+  }
 }

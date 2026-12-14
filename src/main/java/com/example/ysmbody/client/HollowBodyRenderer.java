@@ -90,7 +90,7 @@ public class HollowBodyRenderer extends EntityRenderer<HollowBodyEntity> {
         boolean moving = walkSpd > 0.02F || entity.getDeltaMovement().horizontalDistanceSqr() > 0.0002;
         String anim = moving ? "walk" : "idle";
 
-        boolean loadedRealSkin = YsmDummyRenderer.renderYsmModelWithWalk(
+        boolean loadedRealSkin = YsmDummyRenderer.renderYsmModelExtended(
                 "hollow_" + entity.getId(),
                 contents,
                 bodyYaw,
@@ -102,6 +102,9 @@ public class HollowBodyRenderer extends EntityRenderer<HollowBodyEntity> {
                 0,
                 Math.max(walkSpd, moving ? 0.65F : 0.0F),
                 walkPos,
+                entity.getMainHandItem(),
+                entity.getAttackAnim(partialTick),
+                false,
                 partialTick,
                 poseStack,
                 buffer,

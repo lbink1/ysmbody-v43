@@ -4,6 +4,7 @@ import com.example.ysmbody.YsmBodyMod;
 import com.example.ysmbody.data.BodyContents;
 import com.example.ysmbody.data.WildBodySavedData;
 import com.example.ysmbody.entity.BodyEntity;
+import com.example.ysmbody.entity.GoblinEntity;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -69,6 +70,15 @@ public class BodyLocatorItem extends Item {
                             entries.add(String.format("§e[%s] §f%s §7(地上) §bX:%d Y:%d Z:%d",
                                     dimName, c.modelDisplayName(),
                                     bodyEnt.blockPosition().getX(), bodyEnt.blockPosition().getY(), bodyEnt.blockPosition().getZ()));
+                        }
+                    } else if (entity instanceof GoblinEntity goblin && goblin.isAlive() && !goblin.getPossessedBodyStack().isEmpty()) {
+                        ItemStack bs = goblin.getPossessedBodyStack();
+                        BodyContents c = bs.get(YsmBodyMod.BODY_CONTENTS.get());
+                        boolean owned = sp.getUUID().equals(goblin.getVictimPlayerUuid()) || belongsToPlayer(c, myName);
+                        if (owned && c != null && !c.hollowBody()) {
+                            entries.add(String.format("§e[%s] §f%s §c(被哥布林夺舍) §bX:%d Y:%d Z:%d",
+                                    dimName, c.modelDisplayName(),
+                                    goblin.blockPosition().getX(), goblin.blockPosition().getY(), goblin.blockPosition().getZ()));
                         }
                     } else if (entity instanceof ItemEntity itemEnt && itemEnt.isAlive()) {
                         if (wildData.isConsumed(itemEnt.getUUID())) continue;

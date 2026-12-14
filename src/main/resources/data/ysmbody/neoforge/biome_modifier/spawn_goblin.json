@@ -1,0 +1,10 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": "#ysmbody:spawns_ysmbody_mobs",
+  "spawners": {
+    "type": "ysmbody:goblin",
+    "weight": 18,
+    "minCount": 1,
+    "maxCount": 1
+  }
+}

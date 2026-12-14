@@ -148,5 +148,10 @@
     "tooltip.ysmbody.mystery_love_juice_hint_2": "Rolls a random YSM character tag upon machine identification and becomes unstackable",
     "item.ysmbody.hollow_upgrade_blank_module": "Blank Hollow Upgrade Module",
     "tooltip.ysmbody.hollow_upgrade_blank_module_hint": "Blank module core for crafting Hollow Body upgrades (detailed uses coming soon)",
-    "subtitles.ysmbody.nipple_bell": "Nipple bell chimes"
+    "subtitles.ysmbody.nipple_bell": "Nipple bell chimes",
+    "item.ysmbody.cleansing_potion": "Cleansing Potion",
+    "tooltip.ysmbody.cleansing_potion_hint": "Drink to reduce equipped body's Lewdness by 1 level while granting full Holy Water effects",
+    "entity.ysmbody.goblin": "Goblin",
+    "item.ysmbody.goblin_spawn_egg": "Goblin Spawn Egg",
+    "item.ysmbody.hollow_goblin_spawn_egg": "Hollow-Riding Goblin Spawn Egg"
 }

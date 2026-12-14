@@ -10,7 +10,7 @@ public class HolyWaterBrewingRecipe implements IBrewingRecipe {
     @Override
     public boolean isInput(ItemStack input) {
         if (input.isEmpty()) return false;
-        boolean isHoly = input.is(YsmBodyMod.HOLY_WATER.get()) || input.is(YsmBodyMod.CUSTOM_HOLY_WATER.get());
+        boolean isHoly = input.is(YsmBodyMod.HOLY_WATER.get()) || input.is(YsmBodyMod.CUSTOM_HOLY_WATER.get()) || input.is(YsmBodyMod.CLEANSING_POTION.get());
         return isHoly && HolyWaterItem.getUpgradeType(input) == 0;
     }
 

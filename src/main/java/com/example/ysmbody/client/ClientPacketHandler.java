@@ -182,6 +182,7 @@ public class ClientPacketHandler {
                 att.setLiveLewdnessPoints(payload.liveLewdnessPoints());
                 att.setStoredClimaxTicks(payload.storedClimaxTicks());
                 att.setFixedDildoPosLong(payload.fixedDildoPosLong());
+                att.setGoblinControlState(payload.goblinControlState());
             }
         });
     }

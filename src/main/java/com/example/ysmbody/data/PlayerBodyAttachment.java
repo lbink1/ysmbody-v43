@@ -29,6 +29,7 @@ public class PlayerBodyAttachment implements INBTSerializable<CompoundTag> {
     private int liveDildoChance = -1;
     private int liveBellChance = -1;
     private long fixedDildoPosLong = Long.MIN_VALUE;
+    private int goblinControlState = 0; // 0=none, 1=clinging, 2=controlling
 
     public ItemStack getEquippedBody() {
         return equippedBody;
@@ -217,6 +218,14 @@ public class PlayerBodyAttachment implements INBTSerializable<CompoundTag> {
 
     public void clearFixedDildo() {
         this.fixedDildoPosLong = Long.MIN_VALUE;
+    }
+
+    public int getGoblinControlState() {
+        return goblinControlState;
+    }
+
+    public void setGoblinControlState(int state) {
+        this.goblinControlState = Math.max(0, Math.min(2, state));
     }
 
     @Override

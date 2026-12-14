@@ -20,6 +20,7 @@ import com.example.ysmbody.effect.ExcretionEffect;
 import com.example.ysmbody.effect.SoulBindingEffect;
 import com.example.ysmbody.entity.BodyEntity;
 import com.example.ysmbody.entity.ClimaxArcherEntity;
+import com.example.ysmbody.entity.GoblinEntity;
 import com.example.ysmbody.entity.HollowBodyEntity;
 import net.minecraft.world.entity.monster.AbstractSkeleton;
 import net.minecraft.world.entity.monster.Monster;
@@ -36,6 +37,8 @@ import com.example.ysmbody.item.DispelCharmItem;
 import com.example.ysmbody.item.BodyLocatorItem;
 import com.example.ysmbody.item.CabinetKeyItem;
 import com.example.ysmbody.item.CustomHolyWaterItem;
+import com.example.ysmbody.item.CleansingPotionItem;
+import com.example.ysmbody.item.HollowGoblinSpawnEggItem;
 import com.example.ysmbody.item.HolyWaterItem;
 import com.example.ysmbody.item.LoveJuiceBottleItem;
 import com.example.ysmbody.item.UniversalBodyFinderItem;
@@ -396,6 +399,9 @@ public class YsmBodyMod {
     public static final DeferredItem<HolyWaterItem> HOLY_WATER =
             ITEMS.register("holy_water", () -> new HolyWaterItem(new Item.Properties().stacksTo(16)));
 
+    public static final DeferredItem<CleansingPotionItem> CLEANSING_POTION =
+            ITEMS.register("cleansing_potion", () -> new CleansingPotionItem(new Item.Properties().stacksTo(16).rarity(Rarity.UNCOMMON)));
+
     public static final DeferredItem<LoveJuiceBottleItem> LOVE_JUICE_BOTTLE =
             ITEMS.register("love_juice_bottle", () -> new LoveJuiceBottleItem(new Item.Properties().stacksTo(16)));
 
@@ -445,11 +451,23 @@ public class YsmBodyMod {
                     .clientTrackingRange(8)
                     .build("climax_archer"));
 
+    public static final DeferredHolder<EntityType<?>, EntityType<GoblinEntity>> GOBLIN_ENTITY =
+            ENTITIES.register("goblin", () -> EntityType.Builder.of(GoblinEntity::new, MobCategory.MONSTER)
+                    .sized(0.6F, 1.35F)
+                    .clientTrackingRange(24)
+                    .build("goblin"));
+
     public static final DeferredItem<DeferredSpawnEggItem> HOLLOW_BODY_SPAWN_EGG =
             ITEMS.register("hollow_body_spawn_egg", () -> new DeferredSpawnEggItem(HOLLOW_BODY_ENTITY, 0x2B1B3D, 0xE573B8, new Item.Properties()));
 
     public static final DeferredItem<DeferredSpawnEggItem> CLIMAX_ARCHER_SPAWN_EGG =
             ITEMS.register("climax_archer_spawn_egg", () -> new DeferredSpawnEggItem(CLIMAX_ARCHER_ENTITY, 0xC1C1C1, 0xFF66B2, new Item.Properties()));
+
+    public static final DeferredItem<DeferredSpawnEggItem> GOBLIN_SPAWN_EGG =
+            ITEMS.register("goblin_spawn_egg", () -> new DeferredSpawnEggItem(GOBLIN_ENTITY, 0x3D6B2A, 0x7FB842, new Item.Properties()));
+
+    public static final DeferredItem<HollowGoblinSpawnEggItem> HOLLOW_GOBLIN_SPAWN_EGG =
+            ITEMS.register("hollow_goblin_spawn_egg", () -> new HollowGoblinSpawnEggItem(new Item.Properties()));
 
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<PlayerBodyAttachment>> PLAYER_BODY =
             ATTACHMENTS.register("player_body", () -> AttachmentType.serializable(PlayerBodyAttachment::new).copyOnDeath().build());
@@ -543,6 +561,7 @@ public class YsmBodyMod {
     private void registerAttributes(EntityAttributeCreationEvent event) {
         event.put(HOLLOW_BODY_ENTITY.get(), HollowBodyEntity.createAttributes().build());
         event.put(CLIMAX_ARCHER_ENTITY.get(), AbstractSkeleton.createAttributes().build());
+        event.put(GOBLIN_ENTITY.get(), GoblinEntity.createAttributes().build());
     }
 
     private void registerSpawnPlacements(RegisterSpawnPlacementsEvent event) {
@@ -558,6 +577,13 @@ public class YsmBodyMod {
                 SpawnPlacementTypes.ON_GROUND,
                 Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                 ClimaxArcherEntity::checkClimaxArcherSpawnRules,
+                RegisterSpawnPlacementsEvent.Operation.REPLACE
+        );
+        event.register(
+                GOBLIN_ENTITY.get(),
+                SpawnPlacementTypes.ON_GROUND,
+                Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                GoblinEntity::checkGoblinSpawnRules,
                 RegisterSpawnPlacementsEvent.Operation.REPLACE
         );
     }
@@ -587,6 +613,7 @@ public class YsmBodyMod {
             event.accept(CHASTITY_LOCK);
             event.accept(CHASTITY_KEY);
             event.accept(HOLY_WATER);
+            event.accept(CLEANSING_POTION);
             event.accept(SAINTESS_POTION);
             event.accept(BODY_LOCATOR);
             event.accept(CABINET_KEY);
@@ -611,6 +638,8 @@ public class YsmBodyMod {
         if (event.getTabKey() == CreativeModeTabs.SPAWN_EGGS) {
             event.accept(HOLLOW_BODY_SPAWN_EGG);
             event.accept(CLIMAX_ARCHER_SPAWN_EGG);
+            event.accept(GOBLIN_SPAWN_EGG);
+            event.accept(HOLLOW_GOBLIN_SPAWN_EGG);
         }
     }
 }
