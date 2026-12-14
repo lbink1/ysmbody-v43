@@ -311,6 +311,7 @@ public class ClientEvents {
             boolean internalSound = path.contains("bee.loop")
                     || path.contains("dripstone")
                     || path.contains("warden.heartbeat")
+                    || path.contains("nipple_bell")
                     || path.contains("armor.equip");
             if (!internalSound) {
                 float factor = helmetExternalSoundFactor;

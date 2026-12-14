@@ -28,6 +28,5 @@ public class DildoItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable("tooltip.ysmbody.dildo_hint").withStyle(ChatFormatting.LIGHT_PURPLE));
-        tooltip.add(Component.translatable("tooltip.ysmbody.dildo_chance", getCurrentChance(stack)).withStyle(ChatFormatting.AQUA));
     }
 }

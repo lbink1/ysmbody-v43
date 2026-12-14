@@ -134,6 +134,10 @@ public class YsmBodyMod {
             SOUND_EVENTS.register("heels_step", () -> SoundEvent.createVariableRangeEvent(
                     ResourceLocation.fromNamespaceAndPath(MODID, "heels_step")));
 
+    public static final DeferredHolder<SoundEvent, SoundEvent> NIPPLE_BELL_SOUND =
+            SOUND_EVENTS.register("nipple_bell", () -> SoundEvent.createVariableRangeEvent(
+                    ResourceLocation.fromNamespaceAndPath(MODID, "nipple_bell")));
+
     public static final DeferredHolder<ArmorMaterial, ArmorMaterial> BRAINWASH_ARMOR_MATERIAL = ARMOR_MATERIALS.register("brainwash",
             () -> new ArmorMaterial(
                     Util.make(new EnumMap<>(ArmorItem.Type.class), map -> {

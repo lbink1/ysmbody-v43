@@ -623,12 +623,9 @@ public class BodyLogicHandler {
     public static void playNippleBellSound(ServerLevel level, ServerPlayer player, float volScale) {
         if (level == null || player == null) return;
         double chestY = player.getY() + (player.isShiftKeyDown() ? 0.95 : 1.18);
-        float p1 = 1.82F + level.random.nextFloat() * 0.18F;
-        float p2 = 1.68F + level.random.nextFloat() * 0.24F;
+        float pitch = 0.93F + level.random.nextFloat() * 0.15F;
         level.playSound(null, player.getX(), chestY, player.getZ(),
-                SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.PLAYERS, 0.52F * volScale, p1);
-        level.playSound(null, player.getX(), chestY, player.getZ(),
-                SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.PLAYERS, 0.42F * volScale, p2);
+                YsmBodyMod.NIPPLE_BELL_SOUND.get(), SoundSource.PLAYERS, 0.65F * volScale, pitch);
     }
 
     public static void mountFixedDildo(ServerPlayer player, BlockPos pos) {
@@ -1752,12 +1749,12 @@ public class BodyLogicHandler {
             }
         }
 
-        // 乳夹铃铛 / 震动乳夹铃铛：戴上后奔跑发出清脆铃铛声
+        // 乳夹铃铛 / 震动乳夹铃铛：戴上后奔跑偶尔发出清脆铃铛声（降低触发频率）
         if (att.hasBody() && hasNippleBellClamps(player) && player.onGround() && player.isSprinting() && moveDist > 0.005) {
             double bellAcc = player.getPersistentData().getDouble("YsmBellDistAcc") + moveDist;
-            if (bellAcc >= 1.15) {
-                bellAcc = bellAcc % 1.15;
-                playNippleBellSound(srvLevel, player, 0.85F);
+            if (bellAcc >= 3.6) {
+                bellAcc = bellAcc % 3.6;
+                playNippleBellSound(srvLevel, player, 0.80F);
             }
             player.getPersistentData().putDouble("YsmBellDistAcc", bellAcc);
         }

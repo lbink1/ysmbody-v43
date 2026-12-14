@@ -114,8 +114,8 @@
     "item.ysmbody.custom_holy_water": "专属圣水",
     "item.ysmbody.dildo": "假阴茎",
     "item.ysmbody.vibrating_dildo": "震动假阴茎",
-    "tooltip.ysmbody.dildo_hint": "装备在身体特殊装备栏，每次下蹲摩擦都会累加高潮概率",
-    "tooltip.ysmbody.vibrating_dildo_hint": "兼具下蹲摩擦（前9次各+2%，第10次达20%后封顶）与跳蛋遥控器无线震动功能",
+    "tooltip.ysmbody.dildo_hint": "装备在身体特殊装备栏，每次下蹲摩擦都会带来刺激",
+    "tooltip.ysmbody.vibrating_dildo_hint": "兼具下蹲摩擦刺激与跳蛋遥控器无线震动功能",
     "tooltip.ysmbody.dildo_chance": "当前下蹲高潮概率: %d%%",
     "item.ysmbody.climax_clarity_charm": "高潮清醒符",
     "item.ysmbody.lewdness_clarity_charm": "淫乱清醒符",
@@ -135,8 +135,8 @@
     "tooltip.ysmbody.hollow_body_egg_base_hint": "制造空体怪蛋所需的基础核心（暂无用途，敬请期待）",
     "item.ysmbody.nipple_bell_clamps": "乳夹铃铛",
     "item.ysmbody.vibrating_nipple_bell_clamps": "震动乳夹铃铛",
-    "tooltip.ysmbody.nipple_bell_clamps_hint": "装备在乳夹栏，奔跑与跳跃会发出清脆铃铛声，每次跳跃有概率高潮（初始2%，前9次各+2%至20%封顶）",
-    "tooltip.ysmbody.vibrating_nipple_bell_clamps_hint": "兼具乳夹铃铛跳跃发声高潮与跳蛋遥控器无线震动功能",
+    "tooltip.ysmbody.nipple_bell_clamps_hint": "装备在乳夹栏，奔跑与跳跃会发出清脆铃铛声，跳跃可触发刺激",
+    "tooltip.ysmbody.vibrating_nipple_bell_clamps_hint": "兼具乳夹铃铛与跳蛋遥控器无线震动功能",
     "tooltip.ysmbody.bell_chance": "当前跳跃高潮概率: %d%% (上限20%%)",
     "item.ysmbody.thick_love_juice_bottle": "浓厚淫水",
     "tooltip.ysmbody.thick_love_juice_hint": "质地浓稠的淫水（由淫乱度Lv.24+身体产出或向玩具商购买；炼制专属圣水时持续时间与效果翻倍）",
@@ -147,5 +147,6 @@
     "tooltip.ysmbody.mystery_love_juice_hint_1": "未鉴定的来源不明淫水（未分配角色标签，可叠放）",
     "tooltip.ysmbody.mystery_love_juice_hint_2": "经后续检验机器鉴定后将随机赋予 YSM 角色标签，且不再可叠放",
     "item.ysmbody.hollow_upgrade_blank_module": "空体怪升级空白模组",
-    "tooltip.ysmbody.hollow_upgrade_blank_module_hint": "用于制作空体怪升级模块的空白基板（详细用途后续实装）"
+    "tooltip.ysmbody.hollow_upgrade_blank_module_hint": "用于制作空体怪升级模块的空白基板（详细用途后续实装）",
+    "subtitles.ysmbody.nipple_bell": "乳夹铃铛声"
 }

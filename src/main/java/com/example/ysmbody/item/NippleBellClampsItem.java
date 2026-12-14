@@ -31,6 +31,5 @@ public class NippleBellClampsItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable("tooltip.ysmbody.nipple_bell_clamps_hint").withStyle(ChatFormatting.LIGHT_PURPLE));
-        tooltip.add(Component.translatable("tooltip.ysmbody.bell_chance", getCurrentChance(stack)).withStyle(ChatFormatting.AQUA));
     }
 }

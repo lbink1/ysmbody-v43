@@ -19,14 +19,9 @@
     "E": {
       "item": "minecraft:emerald_block"
     },
-    "A": [
-      {
-        "item": "ysmbody:holy_water"
-      },
-      {
-        "item": "ysmbody:custom_holy_water"
-      }
-    ]
+    "A": {
+      "item": "minecraft:nether_star"
+    }
   },
   "result": {
     "id": "ysmbody:lewdness_clarity_charm",

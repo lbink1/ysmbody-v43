@@ -7,5 +7,15 @@
       "ysmbody:heels_step_3",
       "ysmbody:heels_step_4"
     ]
+  },
+  "nipple_bell": {
+    "subtitle": "subtitles.ysmbody.nipple_bell",
+    "sounds": [
+      "ysmbody:nipple_bell_1",
+      "ysmbody:nipple_bell_2",
+      "ysmbody:nipple_bell_3",
+      "ysmbody:nipple_bell_4",
+      "ysmbody:nipple_bell_5"
+    ]
   }
 }
