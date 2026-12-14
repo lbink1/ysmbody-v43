@@ -690,8 +690,13 @@ public class GoblinEntity extends Monster {
         }
     }
 
+    private boolean isWearingChestOrLegArmor() {
+        return !this.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
+                || !this.getItemBySlot(EquipmentSlot.LEGS).isEmpty();
+    }
+
     private void addPossessedLewdArousal(ServerLevel srvLevel, int lewdLv, int amount) {
-        if (lewdLv < 19 || !BodyLogicHandler.isWearingChestOrLegArmor(this)) return;
+        if (lewdLv < 19 || !isWearingChestOrLegArmor()) return;
         if (this.postClimaxImmunityTicks > 0 || this.climaxDurationTicks > 0) return;
         int next = Math.min(100, this.lewdArousal + amount);
         if (next >= 100) {
@@ -981,7 +986,7 @@ public class GoblinEntity extends Monster {
                 addPossessedLewdArousal(srvLevel, lewdLv, 12);
             }
             if (this.tickCount % 20 == 0) {
-                if (BodyLogicHandler.isWearingChestOrLegArmor(this) && moveDist > 0.08 && this.climaxDurationTicks <= 0) {
+                if (isWearingChestOrLegArmor() && moveDist > 0.08 && this.climaxDurationTicks <= 0) {
                     addPossessedLewdArousal(srvLevel, lewdLv, 6);
                 } else if (this.lewdArousal > 0 && this.climaxDurationTicks <= 0) {
                     this.lewdArousal = Math.max(0, this.lewdArousal - 3);
