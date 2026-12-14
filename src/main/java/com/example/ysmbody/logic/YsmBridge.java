@@ -312,8 +312,7 @@ public class YsmBridge {
             }
 
             Object loadedObj = clientLoadedModelField != null ? clientLoadedModelField.get(cap) : null;
-            boolean modelChanged = !targetModel.equals(currentModel) || loadedObj == null;
-            if (modelChanged) {
+            if (!targetModel.equals(currentModel) || loadedObj == null) {
                 clientSetModelAndTexMethod.invoke(cap, targetModel, targetTex);
                 if (clientTickMethod != null) {
                     clientTickMethod.invoke(cap);
@@ -423,7 +422,8 @@ public class YsmBridge {
             }
             Object loadedObj = clientLoadedModelField != null ? clientLoadedModelField.get(cap) : null;
 
-            if (!targetModel.equals(currentModel) || loadedObj == null) {
+            boolean modelChanged = !targetModel.equals(currentModel) || loadedObj == null;
+            if (modelChanged) {
                 String[] texCandidates = targetTex.isEmpty() ? new String[]{"", "default"} : new String[]{targetTex, ""};
                 String[] modelCandidates;
                 if ("goblin".equalsIgnoreCase(targetModel) || "_goblin".equalsIgnoreCase(targetModel)) {
