@@ -105,6 +105,43 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
 
     @Override
     public void render(GoblinEntity entity, float entityYaw, float partialTick, PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+        // 死亡状态：无论此前是否在身体上，都只渲染被打落倒地的哥布林本体（绝不渲染默认皮肤）
+        if (entity.deathTime > 0 || !entity.isAlive()) {
+            float deadYaw = Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot);
+            float rawProg = ((float) entity.deathTime + partialTick - 1.0F) / 12.0F;
+            float deathProgress = Mth.clamp(rawProg, 0.0F, 1.0F);
+            // 平滑缓出：迅速向后翻倒并平躺在地面
+            deathProgress = 1.0F - (1.0F - deathProgress) * (1.0F - deathProgress);
+
+            poseStack.pushPose();
+            poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - deadYaw));
+            poseStack.translate(0.0, 0.10 * deathProgress, 0.52 * deathProgress);
+            poseStack.mulPose(Axis.XP.rotationDegrees(-90.0F * deathProgress));
+            poseStack.scale(GOBLIN_SCALE, GOBLIN_SCALE, GOBLIN_SCALE);
+            YsmDummyRenderer.renderYsmModelExtended(
+                    "goblin_dead_" + entity.getId(),
+                    getFreeGoblinContents(),
+                    0.0F,
+                    0.0F,
+                    0.0F,
+                    false,
+                    "",
+                    true,
+                    0,
+                    0.0F,
+                    0.0F,
+                    ItemStack.EMPTY,
+                    0.0F,
+                    false,
+                    0.0F,
+                    poseStack,
+                    buffer,
+                    packedLight
+            );
+            poseStack.popPose();
+            return;
+        }
+
         int state = entity.getGoblinState();
         float time = entity.tickCount + partialTick;
         int climaxLv = entity.getClimaxLevel();
@@ -161,8 +198,9 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
         String anim = moving ? "walk" : "idle";
         float swing = climaxLevel2 ? 0.0F : entity.getAttackAnim(partialTick);
 
-        // 2. 夺舍玩家离体后的身体（攻击或逃跑）：前方渲染玩家身体与头顶名字，后方渲染静止坐姿抱背哥布林
-        if (state == GoblinEntity.STATE_POSSESSED_ATTACK || state == GoblinEntity.STATE_POSSESSED_FLEE) {
+        // 2. 夺舍玩家离体后的身体（攻击或逃跑）：仅在身体数据非空时渲染，防止同步延迟闪现默认皮肤
+        if ((state == GoblinEntity.STATE_POSSESSED_ATTACK || state == GoblinEntity.STATE_POSSESSED_FLEE)
+                && !entity.getPossessedBodyStack().isEmpty()) {
             ItemStack possessedStack = entity.getPossessedBodyStack();
             BodyContents bodyContents = possessedStack.isEmpty()
                     ? BodyContents.createFresh("default", "-", "玩家身体", "")
