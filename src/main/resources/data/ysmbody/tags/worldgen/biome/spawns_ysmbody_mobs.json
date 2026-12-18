@@ -5,6 +5,8 @@
   ],
   "remove": [
     "#minecraft:is_mushroom",
-    "minecraft:mushroom_fields"
+    "minecraft:mushroom_fields",
+    "minecraft:deep_dark",
+    "minecraft:the_void"
   ]
 }

@@ -13,6 +13,7 @@ import com.example.ysmbody.item.NippleBellClampsItem;
 import com.example.ysmbody.logic.BodyLogicHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -62,6 +63,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -69,7 +73,9 @@ import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public class GoblinEntity extends Monster {
@@ -124,6 +130,9 @@ public class GoblinEntity extends Monster {
 
     // 逃跑惊吓状态：true 表示正在逃跑（离开玩家50格后停下待机），false 表示待机中（玩家进入20格且被发现时受刺激重新逃跑）
     private boolean fleeAlerted = true;
+    private boolean syncingSharedHealth = false;
+    private final Set<UUID> provokedSlimePlayers = new HashSet<>();
+    private double lastHorizMoveDist = 0.0;
 
     // Climax & toy simulation state when controlling/possessing a player body
     private int climaxCountdownTicks = -1;
@@ -161,8 +170,8 @@ public class GoblinEntity extends Monster {
                 // 略低于小僵尸 (小僵尸约 0.345，成年僵尸 0.23)
                 .add(Attributes.MOVEMENT_SPEED, 0.315)
                 .add(Attributes.FOLLOW_RANGE, 35.0)
-                // 拿石剑的僵尸伤害 (~8.0)
-                .add(Attributes.ATTACK_DAMAGE, 8.0)
+                // 稍微降低后的近战伤害 (6.0)
+                .add(Attributes.ATTACK_DAMAGE, 6.0)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 0.2);
     }
 
@@ -173,12 +182,16 @@ public class GoblinEntity extends Monster {
             BlockPos pos,
             RandomSource random
     ) {
-        if (level.getDifficulty() == Difficulty.PEACEFUL) return false;
-        if (level.getBiome(pos).is(net.neoforged.neoforge.common.Tags.Biomes.IS_MUSHROOM)
-                || level.getBiome(pos).is(net.minecraft.world.level.biome.Biomes.MUSHROOM_FIELDS)) {
+        if (!BodyLogicHandler.isVanillaMonsterSpawnAllowed(level, pos)) {
             return false;
         }
         if (spawnType == MobSpawnType.NATURAL || spawnType == MobSpawnType.CHUNK_GENERATION) {
+            // 常态下仅在地下矿洞内自然生成（见不到天空、天空光照为 0、位于地下海拔）
+            if (level.canSeeSky(pos)
+                    || level.getBrightness(LightLayer.SKY, pos) > 0
+                    || pos.getY() >= level.getSeaLevel() - 2) {
+                return false;
+            }
             int chunkMinX = (pos.getX() >> 4) << 4;
             int chunkMinZ = (pos.getZ() >> 4) << 4;
             AABB chunkBox = new AABB(
@@ -189,8 +202,7 @@ public class GoblinEntity extends Monster {
                 return false;
             }
         }
-        return Monster.isDarkEnoughToSpawn(level, pos, random)
-                && checkMobSpawnRules(type, level, spawnType, pos, random);
+        return Monster.checkMonsterSpawnRules(type, level, spawnType, pos, random);
     }
 
     @Override
@@ -285,6 +297,61 @@ public class GoblinEntity extends Monster {
         this.forceSpawnNormal = force;
     }
 
+    public void markSlimeProvoked(UUID playerUuid) {
+        if (playerUuid != null) {
+            this.provokedSlimePlayers.add(playerUuid);
+        }
+    }
+
+    public boolean canAttackEntity(@Nullable LivingEntity target) {
+        if (target == null || !target.isAlive()) return false;
+        if (target instanceof Player p) {
+            if (p.isCreative() || p.isSpectator()) return false;
+            if (BodyLogicHandler.isHollowAbsorbClimaxSafe(p)) return false;
+            if (this.detachGraceTicks > 0 && this.victimPlayerUuid != null
+                    && this.victimPlayerUuid.equals(p.getUUID())) {
+                return false;
+            }
+            // 哥布林不再主动攻击史莱姆玩家，除非该史莱姆玩家先攻击了哥布林
+            if (!p.getData(YsmBodyMod.PLAYER_BODY).hasBody()
+                    && !this.provokedSlimePlayers.contains(p.getUUID())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public void setTarget(@Nullable LivingEntity target) {
+        if (target != null && !canAttackEntity(target)) {
+            super.setTarget(null);
+            return;
+        }
+        super.setTarget(target);
+    }
+
+    public void syncSharedHealthFromHollow(float newHealth, @Nullable DamageSource source) {
+        if (this.syncingSharedHealth || getGoblinState() != STATE_RIDING_HOLLOW || !this.isAlive()) return;
+        this.syncingSharedHealth = true;
+        try {
+            if (newHealth <= 0.0F) {
+                DamageSource killSrc = source != null ? source : this.damageSources().genericKill();
+                this.invulnerableTime = 0;
+                super.hurt(killSrc, Math.max(this.getMaxHealth() * 10.0F, 999.0F));
+                if (this.isAlive()) {
+                    this.setHealth(0.0F);
+                    this.die(killSrc);
+                }
+            } else {
+                this.setHealth(Math.max(0.5F, Math.min(this.getMaxHealth(), newHealth)));
+                this.hurtTime = 10;
+                this.hurtDuration = 10;
+            }
+        } finally {
+            this.syncingSharedHealth = false;
+        }
+    }
+
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
@@ -301,8 +368,7 @@ public class GoblinEntity extends Monster {
                 2,
                 true,
                 false,
-                target -> !(this.detachGraceTicks > 0 && target instanceof Player p
-                        && this.victimPlayerUuid != null && this.victimPlayerUuid.equals(p.getUUID()))
+                target -> target instanceof LivingEntity le && this.canAttackEntity(le)
         ));
     }
 
@@ -385,10 +451,10 @@ public class GoblinEntity extends Monster {
         this.getNavigation().stop();
         this.setTarget(null);
 
+        this.setPersistenceRequired();
         BodyLogicHandler.syncPostTrainState(player);
         player.serverLevel().playSound(null, player.blockPosition(),
                 SoundEvents.SLIME_ATTACK, SoundSource.HOSTILE, 1.0F, 0.75F);
-        player.displayClientMessage(Component.literal("§c§l哥布林抱住了你的背后！快疾跑跳跃把它甩下来！(5.0s)"), true);
     }
 
     public void onHostJump(ServerPlayer player) {
@@ -422,7 +488,6 @@ public class GoblinEntity extends Monster {
         BodyLogicHandler.syncPostTrainState(player);
         player.serverLevel().playSound(null, player.blockPosition(),
                 SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, 1.0F, 1.15F);
-        player.displayClientMessage(Component.literal("§a成功将背后的哥布林甩了下来！"), true);
     }
 
     private void clearClimaxAttributeModifiers() {
@@ -546,22 +611,20 @@ public class GoblinEntity extends Monster {
             }
         }
 
+        // 抱着玩家身体后设为持久化，永不因距离或刷怪上限而刷新消失
+        this.setPersistenceRequired();
+
         if (targetState == STATE_POSSESSED_ATTACK) {
             this.detachGraceTicks = 20; // 刚脱离身体 1 秒内不会被哥布林攻击
             this.setTarget(null);
             this.getNavigation().stop();
         } else {
             this.detachGraceTicks = 0;
+            this.setTarget(null);
         }
 
         if (victim != null) {
             BodyLogicHandler.syncPostTrainState(victim);
-            if (targetState == STATE_POSSESSED_ATTACK) {
-                victim.sendSystemMessage(Component.literal("§c§l哥布林已完全接管你的身体！趁刚脱离的安全时间拉开距离，击败它夺回身体！"));
-            } else {
-                this.setTarget(null);
-                victim.sendSystemMessage(Component.literal("§c§l你的身体被哥布林夺舍并带跑了！快追击它或用身体搜寻器定位夺回！"));
-            }
         }
     }
 
@@ -847,15 +910,6 @@ public class GoblinEntity extends Monster {
         }
 
         if (prevLevel == 0 || newLevel > prevLevel) {
-            if (victimPlayerUuid != null) {
-                ServerPlayer vp = srvLevel.getServer().getPlayerList().getPlayer(victimPlayerUuid);
-                if (vp != null && vp.level() == srvLevel && vp.distanceToSqr(this) <= 4096.0) {
-                    String lvLabel = newLevel >= 2 ? "高潮 II（无法行动）" : "高潮 I（减速腿软）";
-                    vp.displayClientMessage(Component.literal(
-                            "§d§l哥布林在你的身体里因为" + reason + "触发了" + lvLabel + "(" + (this.climaxDurationTicks / 20) + "秒)！"
-                    ), true);
-                }
-            }
             srvLevel.sendParticles(ParticleTypes.HEART,
                     this.getX(), this.getY() + 1.5, this.getZ(),
                     newLevel >= 2 ? 8 : 4, 0.42, 0.32, 0.42, 0.04);
@@ -941,6 +995,7 @@ public class GoblinEntity extends Monster {
             moveDist = Math.sqrt(dx * dx + dz * dz);
             if (moveDist > 1.5) moveDist = 0.0;
         }
+        this.lastHorizMoveDist = moveDist;
         this.prevMoveX = this.getX();
         this.prevMoveZ = this.getZ();
 
@@ -1401,6 +1456,18 @@ public class GoblinEntity extends Monster {
     private void tickFleeAlertState(ServerLevel srvLevel) {
         if (isClimaxLevel2()) return;
         if (this.fleeAlerted) {
+            if (this.onGround() && this.lastHorizMoveDist > 0.05 && this.tickCount % 2 == 0) {
+                BlockPos belowPos = this.getBlockPosBelowThatAffectsMyMovement();
+                BlockState groundState = srvLevel.getBlockState(belowPos);
+                if (groundState.isAir()) {
+                    groundState = Blocks.COBBLESTONE.defaultBlockState();
+                }
+                srvLevel.sendParticles(
+                        new BlockParticleOption(ParticleTypes.BLOCK, groundState),
+                        this.getX(), this.getY() + 0.08, this.getZ(),
+                        2, 0.16, 0.04, 0.16, 0.05
+                );
+            }
             ServerPlayer within50 = findNearestSurvivalPlayer(srvLevel, FLEE_STOP_DISTANCE);
             if (within50 == null) {
                 this.fleeAlerted = false;
@@ -1418,7 +1485,6 @@ public class GoblinEntity extends Monster {
                         srvLevel.sendParticles(ParticleTypes.ANGRY_VILLAGER,
                                 this.getX(), this.getY() + 1.85, this.getZ(),
                                 5, 0.35, 0.2, 0.35, 0.04);
-                        p.displayClientMessage(Component.literal("§c§l你被哥布林发现了！它受惊带着身体开始逃跑！"), true);
                         break;
                     }
                 }
@@ -1459,22 +1525,25 @@ public class GoblinEntity extends Monster {
                     this.getNavigation().stop();
                 } else if (!isClimaxLevel2()) {
                     LivingEntity curT = this.getTarget();
-                    boolean curValid = curT != null && curT.isAlive()
-                            && curT.level() == srvLevel
-                            && !(curT instanceof Player p && (p.isCreative() || p.isSpectator() || BodyLogicHandler.isHollowAbsorbClimaxSafe(p)));
+                    boolean curValid = curT != null && curT.level() == srvLevel && canAttackEntity(curT);
                     if (!curValid) {
+                        this.setTarget(null);
                         ServerPlayer fallback = null;
                         if (victimPlayerUuid != null) {
                             ServerPlayer v = srvLevel.getServer().getPlayerList().getPlayer(victimPlayerUuid);
-                            if (v != null && v.isAlive() && !v.isCreative() && !v.isSpectator()
-                                    && v.level() == srvLevel && !BodyLogicHandler.isHollowAbsorbClimaxSafe(v)) {
+                            if (v != null && v.level() == srvLevel && canAttackEntity(v)) {
                                 fallback = v;
                             }
                         }
                         if (fallback == null) {
-                            fallback = findNearestSurvivalPlayer(srvLevel, 32.0);
-                            if (fallback != null && BodyLogicHandler.isHollowAbsorbClimaxSafe(fallback)) {
-                                fallback = null;
+                            double bestDistSq = 32.0 * 32.0;
+                            for (ServerPlayer cand : srvLevel.players()) {
+                                if (!canAttackEntity(cand)) continue;
+                                double dSq = cand.distanceToSqr(this);
+                                if (dSq <= bestDistSq) {
+                                    bestDistSq = dSq;
+                                    fallback = cand;
+                                }
                             }
                         }
                         if (fallback != null) {
@@ -1490,17 +1559,26 @@ public class GoblinEntity extends Monster {
                 if (getClimaxLevel() != 0) setClimaxLevel(0);
                 if (isForcedCrouching()) setForcedCrouching(false);
                 clearClimaxAttributeModifiers();
-                // 避免自由哥布林发呆：若当前无有效目标，主动索敌附近可见生存玩家
+                // 避免自由哥布林发呆：主动索敌附近可见且允许攻击的生存玩家（排除未激怒的史莱姆玩家）
                 LivingEntity curT = this.getTarget();
-                boolean curValid = curT != null && curT.isAlive()
-                        && curT.level() == srvLevel
-                        && !(curT instanceof Player p && (p.isCreative() || p.isSpectator() || BodyLogicHandler.isHollowAbsorbClimaxSafe(p)));
-                if (!curValid && this.tickCount % 5 == 0) {
-                    ServerPlayer near = findNearestSurvivalPlayer(srvLevel, 28.0);
-                    if (near != null && !BodyLogicHandler.isHollowAbsorbClimaxSafe(near)
-                            && (this.hasLineOfSight(near) || this.distanceToSqr(near) <= 144.0)) {
-                        this.setTarget(near);
-                        curT = near;
+                boolean curValid = curT != null && curT.level() == srvLevel && canAttackEntity(curT);
+                if (!curValid) {
+                    if (curT != null) this.setTarget(null);
+                    if (this.tickCount % 5 == 0) {
+                        ServerPlayer bestNear = null;
+                        double bestDistSq = 28.0 * 28.0;
+                        for (ServerPlayer cand : srvLevel.players()) {
+                            if (!canAttackEntity(cand)) continue;
+                            double dSq = cand.distanceToSqr(this);
+                            if (dSq <= bestDistSq && (this.hasLineOfSight(cand) || dSq <= 144.0)) {
+                                bestDistSq = dSq;
+                                bestNear = cand;
+                            }
+                        }
+                        if (bestNear != null) {
+                            this.setTarget(bestNear);
+                            curT = bestNear;
+                        }
                     }
                 }
                 // 凑近半血以下玩家时直接抱住，不再先攻击一下再抱
@@ -1532,6 +1610,12 @@ public class GoblinEntity extends Monster {
         this.yHeadRot = yaw;
         this.setDeltaMovement(Vec3.ZERO);
         this.fallDistance = 0.0F;
+        // 共享血条实时对齐
+        if (!this.syncingSharedHealth && Math.abs(this.getHealth() - hollow.getHealth()) > 0.01F) {
+            float synced = Math.min(this.getHealth(), hollow.getHealth());
+            this.setHealth(synced);
+            hollow.setHealth(synced);
+        }
     }
 
     private void tickClingingPlayer(ServerLevel srvLevel) {
@@ -1581,16 +1665,10 @@ public class GoblinEntity extends Monster {
         }
 
         this.clingTicksRemaining--;
-        if (this.tickCount % 4 == 0) {
-            int pct = Math.min(99, (int) this.shakeProgress);
-            float sec = Math.max(0.0F, this.clingTicksRemaining / 20.0F);
-            player.displayClientMessage(Component.literal(
-                    String.format("§c§l哥布林抱住了你的背后！疾跑跳跃甩脱: §e%d%% §7(剩余 %.1fs)", pct, sec)
-            ), true);
-        }
 
         if (this.clingTicksRemaining <= 0) {
             this.setGoblinState(STATE_CONTROLLING_PLAYER);
+            this.setPersistenceRequired();
             BodyContents bc = getCurrentControlledBodyContents(player);
             int lewdLv = getCurrentControlledBodyLewdness(player);
             this.climaxCountdownTicks = lewdLv > 0 ? rollNextClimaxIntervalTicks(lewdLv, bc) : -1;
@@ -1600,7 +1678,6 @@ public class GoblinEntity extends Monster {
             BodyLogicHandler.syncPostTrainState(player);
             srvLevel.playSound(null, player.blockPosition(),
                     SoundEvents.ELDER_GUARDIAN_CURSE, SoundSource.HOSTILE, 0.7F, 1.35F);
-            player.sendSystemMessage(Component.literal("§c§l哥布林已接管你的身体控制权！你无法操作身体，请按 B 键脱离身体并击败哥布林！"));
         }
     }
 
@@ -1622,15 +1699,7 @@ public class GoblinEntity extends Monster {
         followBehindHost(player);
         tickClimaxBehaviorOnHostPlayer(srvLevel, player);
 
-        if (this.tickCount % 20 == 0) {
-            if (isClimaxLevel2()) {
-                player.displayClientMessage(Component.literal("§d§l哥布林在你的身体里高潮 II 失能了！按 B 键脱离身体反击！"), true);
-            } else if (isClimaxing()) {
-                player.displayClientMessage(Component.literal("§d§l哥布林在你的身体里高潮 I 腿软了！按 B 键脱离身体反击！"), true);
-            } else {
-                player.displayClientMessage(Component.literal("§c§l哥布林已接管身体控制权！按 B 键脱离身体反击！"), true);
-            }
-        }
+
 
         if (isClimaxLevel2()) {
             player.setDeltaMovement(0.0, Math.min(0.0, player.getDeltaMovement().y), 0.0);
@@ -1643,7 +1712,7 @@ public class GoblinEntity extends Monster {
         ServerPlayer nearbyTarget = null;
         double bestDistSq = 144.0;
         for (ServerPlayer other : srvLevel.players()) {
-            if (other != player && other.isAlive() && !other.isCreative() && !other.isSpectator()) {
+            if (other != player && canAttackEntity(other)) {
                 double dSq = other.distanceToSqr(player);
                 if (dSq < bestDistSq) {
                     bestDistSq = dSq;
@@ -1666,7 +1735,7 @@ public class GoblinEntity extends Monster {
                 player.hurtMarked = true;
             }
             if (bestDistSq <= 6.25 && this.hostControlAttackCooldown <= 0) {
-                this.hostControlAttackCooldown = 16;
+                this.hostControlAttackCooldown = 24;
                 player.swing(net.minecraft.world.InteractionHand.MAIN_HAND, true);
                 player.attack(nearbyTarget);
             }
@@ -1734,9 +1803,7 @@ public class GoblinEntity extends Monster {
         if (isClimaxLevel2() || isAttachedToHost() || getGoblinState() == STATE_POSSESSED_FLEE) {
             return false;
         }
-        // 刚脱离被哥布林控制的身体时，保护期内不会被哥布林攻击
-        if (this.detachGraceTicks > 0 && target instanceof Player p
-                && this.victimPlayerUuid != null && this.victimPlayerUuid.equals(p.getUUID())) {
+        if (target instanceof LivingEntity le && !canAttackEntity(le)) {
             return false;
         }
         // 若目标已处于半血以下且可抱背，直接抱住而不先攻击一次
@@ -1772,24 +1839,44 @@ public class GoblinEntity extends Monster {
             return false;
         }
         boolean result = super.hurt(source, amount);
-        if (result && !this.level().isClientSide && this.isAlive()) {
+        if (result && !this.level().isClientSide && this.level() instanceof ServerLevel srvLevel) {
             LivingEntity attacker = (source.getEntity() instanceof LivingEntity le && le.isAlive()) ? le : null;
-            if (getGoblinState() == STATE_POSSESSED_FLEE && attacker != null) {
-                // 逃跑中的哥布林被攻击一次后，立刻停止逃跑并操控身体反击
-                this.fleeAlerted = false;
-                this.detachGraceTicks = 0;
-                this.setGoblinState(STATE_POSSESSED_ATTACK);
-                pullBestWeaponFromPossessedBody();
-                this.getNavigation().stop();
-                if (!(attacker instanceof Player p && (p.isCreative() || p.isSpectator()))) {
-                    this.setTarget(attacker);
+            // 若史莱姆玩家攻击了哥布林，记录激怒状态以允许反击
+            if (attacker instanceof Player attackerPlayer && !attackerPlayer.isCreative() && !attackerPlayer.isSpectator()
+                    && !attackerPlayer.getData(YsmBodyMod.PLAYER_BODY).hasBody()) {
+                this.provokedSlimePlayers.add(attackerPlayer.getUUID());
+            }
+            // 与被抱着的空体怪共享血条
+            if (!this.syncingSharedHealth && getGoblinState() == STATE_RIDING_HOLLOW) {
+                Entity host = resolveHostEntity(srvLevel);
+                if (host instanceof HollowBodyEntity hollow && hollow.isAlive()) {
+                    if (attacker instanceof Player ap && !ap.getData(YsmBodyMod.PLAYER_BODY).hasBody()) {
+                        hollow.markSlimeProvoked(ap.getUUID());
+                    }
+                    this.syncingSharedHealth = true;
+                    try {
+                        hollow.syncSharedHealthFromGoblin(this.getHealth(), source);
+                    } finally {
+                        this.syncingSharedHealth = false;
+                    }
                 }
-                if (attacker instanceof ServerPlayer sp) {
-                    sp.displayClientMessage(Component.literal("§c§l哥布林被激怒了！不再逃跑，正操控身体向你反击！"), true);
+            }
+            if (this.isAlive() && attacker != null) {
+                if (getGoblinState() == STATE_POSSESSED_FLEE) {
+                    // 逃跑中的哥布林被攻击一次后，立刻停止逃跑并操控身体反击
+                    this.fleeAlerted = false;
+                    this.detachGraceTicks = 0;
+                    this.setGoblinState(STATE_POSSESSED_ATTACK);
+                    pullBestWeaponFromPossessedBody();
+                    this.getNavigation().stop();
+                    if (canAttackEntity(attacker)) {
+                        this.setTarget(attacker);
+                    }
+                } else if (getGoblinState() == STATE_FREE || getGoblinState() == STATE_POSSESSED_ATTACK) {
+                    if (canAttackEntity(attacker)) {
+                        this.setTarget(attacker);
+                    }
                 }
-            } else if (getGoblinState() == STATE_FREE && attacker != null
-                    && !(attacker instanceof Player p && (p.isCreative() || p.isSpectator()))) {
-                this.setTarget(attacker);
             }
         }
         return result;
@@ -1819,7 +1906,14 @@ public class GoblinEntity extends Monster {
                 Entity host = resolveHostEntity(srvLevel);
                 if (host instanceof HollowBodyEntity hollow && hollow.isAlive()) {
                     knockYaw = hollow.yBodyRot;
-                    hollow.releaseGoblinController();
+                    if (!this.syncingSharedHealth) {
+                        this.syncingSharedHealth = true;
+                        try {
+                            hollow.syncSharedHealthFromGoblin(0.0F, damageSource);
+                        } finally {
+                            this.syncingSharedHealth = false;
+                        }
+                    }
                 }
                 this.hostUuid = null;
                 this.setHostEntityId(-1);
@@ -1837,15 +1931,7 @@ public class GoblinEntity extends Monster {
                 WildBodySavedData.get(srvLevel).trackBodyEntity(srvLevel, droppedBody);
                 setPossessedBodyStack(ItemStack.EMPTY);
 
-                if (this.victimPlayerUuid != null) {
-                    ServerPlayer owner = srvLevel.getServer().getPlayerList().getPlayer(this.victimPlayerUuid);
-                    if (owner != null) {
-                        owner.sendSystemMessage(Component.literal(
-                                "§a哥布林已被击败！你的身体已倒在地上 (" + this.blockPosition().getX() + ", "
-                                        + this.blockPosition().getY() + ", " + this.blockPosition().getZ() + ")！"
-                        ));
-                    }
-                }
+
             }
             if (!this.stolenWeapon.isEmpty()) {
                 ItemEntity dropWep = new ItemEntity(srvLevel, this.getX(), this.getY() + 0.5, this.getZ(), this.stolenWeapon.copy());
@@ -1885,12 +1971,35 @@ public class GoblinEntity extends Monster {
         }
     }
 
+    private boolean isProtectingPlayerBody() {
+        return !getPossessedBodyStack().isEmpty()
+                || getGoblinState() == STATE_CLINGING_PLAYER
+                || getGoblinState() == STATE_CONTROLLING_PLAYER;
+    }
+
     @Override
     public boolean removeWhenFarAway(double distanceToClosestPlayer) {
-        if (!getPossessedBodyStack().isEmpty() || isAttachedToHost()) {
+        if (isProtectingPlayerBody() || isAttachedToHost()) {
             return false;
         }
         return super.removeWhenFarAway(distanceToClosestPlayer);
+    }
+
+    @Override
+    protected boolean shouldDespawnInPeaceful() {
+        if (isProtectingPlayerBody()) {
+            return false;
+        }
+        return super.shouldDespawnInPeaceful();
+    }
+
+    @Override
+    public void checkDespawn() {
+        if (isProtectingPlayerBody()) {
+            this.noActionTime = 0;
+            return;
+        }
+        super.checkDespawn();
     }
 
     @Override
@@ -1900,13 +2009,13 @@ public class GoblinEntity extends Monster {
 
     @Override
     public int getAmbientSoundInterval() {
-        // 约每 17 秒低频发出一次哥布林邪恶咯咯笑，触发频率克制
-        return 340;
+        // 约每 18 秒低频发出一次短促哥布林咯咯笑
+        return 360;
     }
 
     @Override
     protected float getSoundVolume() {
-        return 0.60F;
+        return 0.52F;
     }
 
     @Override
@@ -2007,6 +2116,9 @@ public class GoblinEntity extends Monster {
         if (tag.contains("PossessedBody")) {
             setPossessedBodyStack(ItemStack.parseOptional(this.registryAccess(), tag.getCompound("PossessedBody")));
             applyBodyArmorToSelf(getPossessedBodyStack());
+            if (!getPossessedBodyStack().isEmpty()) {
+                this.setPersistenceRequired();
+            }
         }
         if (tag.contains("StolenWeapon")) {
             this.stolenWeapon = ItemStack.parseOptional(this.registryAccess(), tag.getCompound("StolenWeapon"));
@@ -2067,16 +2179,7 @@ public class GoblinEntity extends Monster {
         }
 
         private boolean isTargetAttackable(@Nullable LivingEntity target) {
-            if (target == null || !target.isAlive()) return false;
-            if (target instanceof Player p) {
-                if (p.isCreative() || p.isSpectator()) return false;
-                if (BodyLogicHandler.isHollowAbsorbClimaxSafe(p)) return false;
-                if (goblin.detachGraceTicks > 0 && goblin.victimPlayerUuid != null
-                        && goblin.victimPlayerUuid.equals(p.getUUID())) {
-                    return false;
-                }
-            }
-            return true;
+            return goblin.canAttackEntity(target);
         }
 
         @Override
@@ -2141,7 +2244,7 @@ public class GoblinEntity extends Monster {
             double reach = Math.max(2.15, (goblin.getBbWidth() + target.getBbWidth()) * 0.5 + 1.25);
             double dy = Math.abs(target.getY() - goblin.getY());
             if (this.attackCooldown <= 0 && distSq <= reach * reach && dy <= 1.9 && goblin.hasLineOfSight(target)) {
-                this.attackCooldown = 18;
+                this.attackCooldown = 26;
                 goblin.swing(InteractionHand.MAIN_HAND);
                 goblin.doHurtTarget(target);
             }

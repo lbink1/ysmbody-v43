@@ -48,8 +48,7 @@ public class ClimaxArcherEntity extends AbstractSkeleton {
             BlockPos pos,
             RandomSource random
     ) {
-        if (level.getBiome(pos).is(net.neoforged.neoforge.common.Tags.Biomes.IS_MUSHROOM)
-                || level.getBiome(pos).is(net.minecraft.world.level.biome.Biomes.MUSHROOM_FIELDS)) {
+        if (!com.example.ysmbody.logic.BodyLogicHandler.isVanillaMonsterSpawnAllowed(level, pos)) {
             return false;
         }
         return net.minecraft.world.entity.monster.Monster.checkMonsterSpawnRules(type, level, spawnType, pos, random);

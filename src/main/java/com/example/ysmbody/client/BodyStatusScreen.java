@@ -213,7 +213,7 @@ public class BodyStatusScreen extends AbstractContainerScreen<BodyStatusMenu> {
                         detachBtn.setMessage(Component.literal("§c此身体已被诅咒，无法脱离附身"));
                         detachBtn.active = false;
                     } else if (att.getGoblinControlState() == 2) {
-                        detachBtn.setMessage(Component.literal("§c§l脱离身体反击哥布林!"));
+                        detachBtn.setMessage(Component.literal("脱离当前身体"));
                         detachBtn.active = true;
                     } else if (curLewdLv >= 21 && mc.player.hasEffect(YsmBodyMod.CLIMAX_EFFECT)) {
                         detachBtn.setMessage(Component.literal("§c高潮时无法离开这具身体"));

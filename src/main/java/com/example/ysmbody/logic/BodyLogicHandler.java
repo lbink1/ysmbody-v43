@@ -634,6 +634,35 @@ public class BodyLogicHandler {
         ));
     }
 
+    public static boolean isVanillaMonsterSpawnAllowed(net.minecraft.world.level.ServerLevelAccessor level, BlockPos pos) {
+        if (level == null || pos == null) return false;
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) return false;
+        var biomeHolder = level.getBiome(pos);
+        if (biomeHolder.is(net.neoforged.neoforge.common.Tags.Biomes.IS_MUSHROOM)
+                || biomeHolder.is(net.minecraft.world.level.biome.Biomes.MUSHROOM_FIELDS)
+                || biomeHolder.is(net.minecraft.world.level.biome.Biomes.DEEP_DARK)
+                || biomeHolder.is(net.minecraft.world.level.biome.Biomes.THE_VOID)) {
+            return false;
+        }
+        // 确保该群系在原版会自然刷新至少一种原版敌对怪物，避免在任何不刷怪群系生成
+        boolean hasVanillaMonster = false;
+        for (var spawner : biomeHolder.value().getMobSettings().getMobs(net.minecraft.world.entity.MobCategory.MONSTER).unwrap()) {
+            ResourceLocation typeId = BuiltInRegistries.ENTITY_TYPE.getKey(spawner.type);
+            if (typeId != null && "minecraft".equals(typeId.getNamespace())) {
+                hasVanillaMonster = true;
+                break;
+            }
+        }
+        if (!hasVanillaMonster) return false;
+        if (!level.getFluidState(pos).isEmpty()) return false;
+        net.minecraft.world.level.block.state.BlockState below = level.getBlockState(pos.below());
+        if (below.is(Blocks.BEDROCK) || below.is(Blocks.BARRIER)
+                || !below.isFaceSturdy(level, pos.below(), net.minecraft.core.Direction.UP)) {
+            return false;
+        }
+        return true;
+    }
+
     public static boolean isWearingHollowBody(Player player) {
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         if (!att.hasBody()) return false;

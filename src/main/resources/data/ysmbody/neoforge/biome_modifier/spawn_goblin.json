@@ -3,7 +3,7 @@
   "biomes": "#ysmbody:spawns_ysmbody_mobs",
   "spawners": {
     "type": "ysmbody:goblin",
-    "weight": 18,
+    "weight": 28,
     "minCount": 1,
     "maxCount": 1
   }

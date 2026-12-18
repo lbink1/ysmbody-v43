@@ -54,6 +54,8 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 public class HollowBodyEntity extends Monster {
@@ -66,6 +68,8 @@ public class HollowBodyEntity extends Monster {
 
     @Nullable
     private UUID goblinControllerUuid = null;
+    private boolean syncingSharedHealth = false;
+    private final Set<UUID> provokedSlimePlayers = new HashSet<>();
 
     public HollowBodyEntity(EntityType<? extends Monster> type, Level level) {
         super(type, level);
@@ -88,12 +92,7 @@ public class HollowBodyEntity extends Monster {
             BlockPos pos,
             RandomSource random
     ) {
-        // Spawn in Easy, Normal, and Hard difficulties (anything other than Peaceful)
-        if (level.getDifficulty() == Difficulty.PEACEFUL) {
-            return false;
-        }
-        if (level.getBiome(pos).is(net.neoforged.neoforge.common.Tags.Biomes.IS_MUSHROOM)
-                || level.getBiome(pos).is(net.minecraft.world.level.biome.Biomes.MUSHROOM_FIELDS)) {
+        if (!com.example.ysmbody.logic.BodyLogicHandler.isVanillaMonsterSpawnAllowed(level, pos)) {
             return false;
         }
         // 限制每个区块（16x16）最多自然生成 1 个空体怪
@@ -108,8 +107,7 @@ public class HollowBodyEntity extends Monster {
                 return false;
             }
         }
-        return Monster.isDarkEnoughToSpawn(level, pos, random)
-                && checkMobSpawnRules(type, level, spawnType, pos, random);
+        return Monster.checkMonsterSpawnRules(type, level, spawnType, pos, random);
     }
 
     @Override
@@ -134,7 +132,15 @@ public class HollowBodyEntity extends Monster {
                 10,
                 true,
                 false,
-                target -> !(target instanceof Player p && com.example.ysmbody.logic.BodyLogicHandler.isWearingHollowBody(p))
+                target -> {
+                    if (!(target instanceof Player p)) return false;
+                    if (com.example.ysmbody.logic.BodyLogicHandler.isWearingHollowBody(p)) return false;
+                    if (this.isGoblinControlled() && !p.getData(YsmBodyMod.PLAYER_BODY).hasBody()
+                            && !this.provokedSlimePlayers.contains(p.getUUID())) {
+                        return false;
+                    }
+                    return true;
+                }
         ));
     }
 
@@ -346,6 +352,85 @@ public class HollowBodyEntity extends Monster {
         ItemStack picked = weapons[this.random.nextInt(weapons.length)];
         this.setItemSlot(EquipmentSlot.MAINHAND, picked);
         this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
+    }
+
+    @Nullable
+    public GoblinEntity getLinkedGoblin(ServerLevel srvLevel) {
+        if (this.goblinControllerUuid == null) return null;
+        Entity e = srvLevel.getEntity(this.goblinControllerUuid);
+        return (e instanceof GoblinEntity g) ? g : null;
+    }
+
+    public void markSlimeProvoked(UUID playerUuid) {
+        if (playerUuid != null) {
+            this.provokedSlimePlayers.add(playerUuid);
+        }
+    }
+
+    public void syncSharedHealthFromGoblin(float newHealth, @Nullable DamageSource source) {
+        if (this.syncingSharedHealth || !isGoblinControlled() || !this.isAlive()) return;
+        this.syncingSharedHealth = true;
+        try {
+            if (newHealth <= 0.0F) {
+                DamageSource killSrc = source != null ? source : this.damageSources().genericKill();
+                this.invulnerableTime = 0;
+                super.hurt(killSrc, Math.max(this.getMaxHealth() * 10.0F, 999.0F));
+                if (this.isAlive()) {
+                    this.setHealth(0.0F);
+                    this.die(killSrc);
+                }
+            } else {
+                this.setHealth(Math.max(0.5F, Math.min(this.getMaxHealth(), newHealth)));
+                this.hurtTime = 10;
+                this.hurtDuration = 10;
+            }
+        } finally {
+            this.syncingSharedHealth = false;
+        }
+    }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        boolean result = super.hurt(source, amount);
+        if (result && !this.level().isClientSide && this.level() instanceof ServerLevel srvLevel) {
+            if (source.getEntity() instanceof Player attackerPlayer && !attackerPlayer.isCreative() && !attackerPlayer.isSpectator()
+                    && !attackerPlayer.getData(YsmBodyMod.PLAYER_BODY).hasBody()) {
+                this.provokedSlimePlayers.add(attackerPlayer.getUUID());
+                GoblinEntity linked = getLinkedGoblin(srvLevel);
+                if (linked != null && linked.isAlive()) {
+                    linked.markSlimeProvoked(attackerPlayer.getUUID());
+                }
+            }
+            if (!this.syncingSharedHealth && isGoblinControlled()) {
+                GoblinEntity linked = getLinkedGoblin(srvLevel);
+                if (linked != null && linked.isAlive() && linked.getGoblinState() == GoblinEntity.STATE_RIDING_HOLLOW) {
+                    this.syncingSharedHealth = true;
+                    try {
+                        linked.syncSharedHealthFromHollow(this.getHealth(), source);
+                    } finally {
+                        this.syncingSharedHealth = false;
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public void die(DamageSource damageSource) {
+        if (!this.level().isClientSide && !this.syncingSharedHealth && isGoblinControlled()
+                && this.level() instanceof ServerLevel srvLevel) {
+            GoblinEntity linked = getLinkedGoblin(srvLevel);
+            if (linked != null && linked.isAlive() && linked.getGoblinState() == GoblinEntity.STATE_RIDING_HOLLOW) {
+                this.syncingSharedHealth = true;
+                try {
+                    linked.syncSharedHealthFromHollow(0.0F, damageSource);
+                } finally {
+                    this.syncingSharedHealth = false;
+                }
+            }
+        }
+        super.die(damageSource);
     }
 
     public void releaseGoblinController() {
@@ -587,9 +672,13 @@ public class HollowBodyEntity extends Monster {
 
         @Override
         public boolean canUse() {
-            if (hollow.getTarget() instanceof Player p && com.example.ysmbody.logic.BodyLogicHandler.isWearingHollowBody(p)) {
-                hollow.setTarget(null);
-                return false;
+            if (hollow.getTarget() instanceof Player p) {
+                if (com.example.ysmbody.logic.BodyLogicHandler.isWearingHollowBody(p)
+                        || (hollow.isGoblinControlled() && !p.getData(YsmBodyMod.PLAYER_BODY).hasBody()
+                        && !hollow.provokedSlimePlayers.contains(p.getUUID()))) {
+                    hollow.setTarget(null);
+                    return false;
+                }
             }
             return hollow.isGoblinControlled() && super.canUse();
         }
