@@ -149,7 +149,6 @@ public class GoblinEntity extends Monster {
         super(type, level);
         this.xpReward = 8;
         this.setCanPickUpLoot(false);
-        this.setSilent(true);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -380,7 +379,7 @@ public class GoblinEntity extends Monster {
     public void onHostJump(ServerPlayer player) {
         if (getGoblinState() != STATE_CLINGING_PLAYER) return;
         if (hostUuid == null || !hostUuid.equals(player.getUUID())) return;
-        float add = player.isSprinting() ? 11.0F : 5.0F;
+        float add = player.isSprinting() ? 27.5F : 12.5F;
         this.shakeProgress = Math.min(100.0F, this.shakeProgress + add);
     }
 
@@ -390,7 +389,7 @@ public class GoblinEntity extends Monster {
         this.setGoblinState(STATE_FREE);
         this.clingTicksRemaining = 0;
         this.shakeProgress = 0.0F;
-        this.stunTicks = 50; // 2.5s 眩晕
+        this.stunTicks = 60; // 3.0s 眩晕
         this.clingCooldownTicks = 140; // 7s 内不会再次抱背
         this.setClimaxLevel(0);
         this.setForcedCrouching(false);
@@ -480,7 +479,8 @@ public class GoblinEntity extends Monster {
         this.seekBodyTicks = 0;
         this.fleeAlerted = (targetState == STATE_POSSESSED_FLEE);
 
-        // 装备玩家武器和身体盔甲（dropChance = 0，死亡时统一由 die() 安全返还）
+        // 若尚未拿到武器或身体内藏有更强武器，主动从身体内部背包取出最强近战武器装备上
+        pullBestWeaponFromPossessedBody();
         this.setItemSlot(EquipmentSlot.MAINHAND, this.stolenWeapon.copy());
         this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
         applyBodyArmorToSelf(bodyStack);
@@ -540,6 +540,89 @@ public class GoblinEntity extends Monster {
                 this.setTarget(null);
                 victim.sendSystemMessage(Component.literal("§c§l你的身体被哥布林夺舍并带跑了！快追击它或用身体搜寻器定位夺回！"));
             }
+        }
+    }
+
+    /**
+     * 主动从被控制的身体内部背包 (storedSlots 0..26) 取出最强的近战武器并拿在手上进行攻击。
+     */
+    private void pullBestWeaponFromPossessedBody() {
+        ItemStack body = getPossessedBodyStack();
+        if (body.isEmpty()) return;
+        BodyContents contents = body.get(YsmBodyMod.BODY_CONTENTS.get());
+        if (contents == null) return;
+        List<ItemStack> stored = contents.storedSlots();
+        int limit = Math.min(27, stored.size());
+        int bestIdx = -1;
+        double bestScore = BodyLogicHandler.scoreWeaponStack(this.stolenWeapon);
+        for (int i = 0; i < limit; i++) {
+            ItemStack st = stored.get(i);
+            double sc = BodyLogicHandler.scoreWeaponStack(st);
+            if (sc > bestScore) {
+                bestScore = sc;
+                bestIdx = i;
+            }
+        }
+        if (bestIdx >= 0) {
+            List<ItemStack> updatedSlots = new java.util.ArrayList<>(stored.size());
+            for (ItemStack s : stored) {
+                updatedSlots.add(s.copy());
+            }
+            ItemStack chosen = updatedSlots.get(bestIdx);
+            ItemStack taken = chosen.copyWithCount(1);
+            chosen.shrink(1);
+            if (chosen.isEmpty()) {
+                // 若此前手里已拿着较弱武器，放回身体空位避免丢失
+                updatedSlots.set(bestIdx, this.stolenWeapon.isEmpty() ? ItemStack.EMPTY : this.stolenWeapon.copy());
+            } else if (!this.stolenWeapon.isEmpty()) {
+                for (int i = 0; i < limit; i++) {
+                    if (updatedSlots.get(i).isEmpty()) {
+                        updatedSlots.set(i, this.stolenWeapon.copy());
+                        break;
+                    }
+                }
+            }
+            this.stolenWeapon = taken;
+            this.setItemSlot(EquipmentSlot.MAINHAND, this.stolenWeapon.copy());
+            this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
+            ItemStack updatedBody = body.copy();
+            updatedBody.set(YsmBodyMod.BODY_CONTENTS.get(), contents.withStoredSlots(updatedSlots));
+            setPossessedBodyStack(updatedBody);
+        }
+    }
+
+    private void equipBestWeaponOnControlledPlayer(ServerPlayer player) {
+        if (BodyLogicHandler.scoreWeaponStack(player.getMainHandItem()) > 0.0) return;
+        var inv = player.getInventory();
+        int bestHotbar = -1;
+        double bestScore = 0.0;
+        for (int i = 0; i < 9; i++) {
+            double sc = BodyLogicHandler.scoreWeaponStack(inv.getItem(i));
+            if (sc > bestScore) {
+                bestScore = sc;
+                bestHotbar = i;
+            }
+        }
+        if (bestHotbar >= 0) {
+            inv.selected = bestHotbar;
+            player.inventoryMenu.broadcastChanges();
+            return;
+        }
+        int bestMain = -1;
+        for (int i = 9; i < 36; i++) {
+            double sc = BodyLogicHandler.scoreWeaponStack(inv.getItem(i));
+            if (sc > bestScore) {
+                bestScore = sc;
+                bestMain = i;
+            }
+        }
+        if (bestMain >= 0) {
+            int sel = inv.selected;
+            ItemStack prev = inv.getItem(sel).copy();
+            ItemStack wep = inv.getItem(bestMain).copy();
+            inv.setItem(sel, wep);
+            inv.setItem(bestMain, prev);
+            player.inventoryMenu.broadcastChanges();
         }
     }
 
@@ -774,18 +857,18 @@ public class GoblinEntity extends Monster {
     }
 
     /**
-     * 淫乱度决定哥布林操控玩家身体时的高潮间隔：
-     * 身体越淫乱越容易高潮（时间从半分钟 30s=600t 到 3分钟 180s=3600t 不等）。
+     * 淫乱度决定哥布林操控玩家身体时的高潮冷却间隔：
+     * 身体越淫乱越容易高潮（时间从 1 分钟 60s=1200t 到 2 分钟 120s=2400t 不等）。
      */
     public int rollNextClimaxIntervalTicks(int lewdLv, @Nullable BodyContents contents) {
         float frac = Mth.clamp(lewdLv / (float) BodyContents.MAX_LEWDNESS_LEVEL, 0.0F, 1.0F);
-        float baseTicks = Mth.lerp(frac, 3600.0F, 600.0F);
+        float baseTicks = Mth.lerp(frac, 2400.0F, 1200.0F);
         if (contents != null && !contents.charmSlot().isEmpty()
                 && contents.charmSlot().getItem() instanceof AphrodisiacCharmItem) {
-            baseTicks *= 0.65F;
+            baseTicks *= 0.80F;
         }
-        float jitter = 0.90F + this.random.nextFloat() * 0.20F;
-        return Mth.clamp(Math.round(baseTicks * jitter), 600, 3600);
+        float jitter = 0.92F + this.random.nextFloat() * 0.16F;
+        return Mth.clamp(Math.round(baseTicks * jitter), 1200, 2400);
     }
 
     /**
@@ -1171,15 +1254,6 @@ public class GoblinEntity extends Monster {
                 }
             }
 
-            // Lv.15: 高潮期间生命恢复（高潮 I 恢复 I，高潮 II 恢复 II）
-            if (lewdLv >= 15) {
-                int regenAmp = isLevel2 ? 1 : 0;
-                MobEffectInstance regen = this.getEffect(MobEffects.REGENERATION);
-                if (regen == null || regen.getAmplifier() < regenAmp || regen.getDuration() <= 5) {
-                    this.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, regenAmp, true, false, false));
-                }
-            }
-
             // 粒子与潮吹滴水声（严格对齐玩家的高潮 I / 高潮 II 强度）
             int dropCount = isLevel2 ? 4 : 2;
             int dripSoundInterval = isLevel2 ? 2 : 3;
@@ -1436,7 +1510,7 @@ public class GoblinEntity extends Monster {
 
         this.shakeProgress = Math.max(0.0F, this.shakeProgress - 0.25F);
         if (player.isSprinting() && player.getDeltaMovement().horizontalDistanceSqr() > 0.015) {
-            this.shakeProgress = Math.min(100.0F, this.shakeProgress + 0.35F);
+            this.shakeProgress = Math.min(100.0F, this.shakeProgress + 0.875F);
         }
 
         if (this.shakeProgress >= 100.0F) {
@@ -1517,6 +1591,7 @@ public class GoblinEntity extends Monster {
         }
 
         if (nearbyTarget != null) {
+            equipBestWeaponOnControlledPlayer(player);
             Vec3 diff = nearbyTarget.position().subtract(player.position());
             double horiz = Math.sqrt(diff.x * diff.x + diff.z * diff.z);
             float targetYaw = (float) (Math.toDegrees(Math.atan2(-diff.x, diff.z)));
@@ -1701,19 +1776,31 @@ public class GoblinEntity extends Monster {
     }
 
     @Override
-    public boolean isSilent() {
-        return true;
+    public int getAmbientSoundInterval() {
+        // 约每 17 秒低频发出一次哥布林邪恶咯咯笑，触发频率克制
+        return 340;
+    }
+
+    @Override
+    protected float getSoundVolume() {
+        return 0.60F;
+    }
+
+    @Override
+    public float getVoicePitch() {
+        return 0.94F + this.random.nextFloat() * 0.14F;
     }
 
     @Override
     public void playAmbientSound() {
-        // 哥布林不发出任何叫声
+        if (isClimaxing()) return;
+        super.playAmbientSound();
     }
 
     @Nullable
     @Override
     protected SoundEvent getAmbientSound() {
-        return null;
+        return YsmBodyMod.GOBLIN_LAUGH_SOUND.get();
     }
 
     @Nullable

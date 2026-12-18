@@ -640,6 +640,27 @@ public class BodyLogicHandler {
         return contents != null && contents.hollowBody();
     }
 
+    public static boolean isHollowAbsorbClimaxSafe(Player player) {
+        return player != null
+                && player.getPersistentData().getBoolean("YsmHollowAbsorbClimaxSafe")
+                && player.hasEffect(YsmBodyMod.CLIMAX_EFFECT);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onMobChangeTarget(net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event) {
+        LivingEntity newTarget = event.getNewAboutToBeSetTarget();
+        if (!(newTarget instanceof Player targetPlayer)) return;
+        // 刚被空体怪吸进身体高潮期间，不会成为任何怪物的攻击目标，直到高潮结束
+        if (isHollowAbsorbClimaxSafe(targetPlayer)) {
+            event.setCanceled(true);
+            return;
+        }
+        // 在空体怪身体里的玩家不再成为空体怪的攻击目标
+        if (event.getEntity() instanceof HollowBodyEntity && isWearingHollowBody(targetPlayer)) {
+            event.setCanceled(true);
+        }
+    }
+
     public static boolean hasBindingCurse(Player player) {
         PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
         if (!att.hasBody()) return false;
@@ -1593,7 +1614,7 @@ public class BodyLogicHandler {
         return true;
     }
 
-    private static double scoreWeaponStack(ItemStack st) {
+    public static double scoreWeaponStack(ItemStack st) {
         if (st == null || st.isEmpty()) return 0.0;
         if (st.getItem() instanceof net.minecraft.world.item.SwordItem) return 10.0 + st.getDamageValue() * 0.0001;
         if (st.getItem() instanceof net.minecraft.world.item.AxeItem) return 9.0;
@@ -2136,6 +2157,18 @@ public class BodyLogicHandler {
         } else if (player.getPersistentData().getBoolean("YsmClimaxEligibleForLewdness")) {
             player.getPersistentData().putBoolean("YsmClimaxEligibleForLewdness", false);
         }
+        if (player.getPersistentData().getBoolean("YsmHollowAbsorbClimaxSafe")) {
+            if (!isClimaxing || !isWearingHollowBody(player)) {
+                player.getPersistentData().putBoolean("YsmHollowAbsorbClimaxSafe", false);
+            } else if (player.tickCount % 10 == 0) {
+                for (net.minecraft.world.entity.Mob mob : srvLevel.getEntitiesOfClass(
+                        net.minecraft.world.entity.Mob.class,
+                        player.getBoundingBox().inflate(42.0),
+                        m -> m.getTarget() == player)) {
+                    mob.setTarget(null);
+                }
+            }
+        }
         // 高潮内置隐藏效果：等效虚弱 V（攻击力 -20）与挖掘疲劳 V（攻速 -50%，挖矿速度在 BreakSpeed 中大幅降低），不显示额外药水图标
         AttributeInstance atkDmgAttr = player.getAttribute(Attributes.ATTACK_DAMAGE);
         if (atkDmgAttr != null) {
@@ -2569,8 +2602,8 @@ public class BodyLogicHandler {
                 }
             }
 
-            // Lv.15: 高潮的时候获得生命恢复效果（100 tick 周期刷新，确保恢复间隔正常触发回血）
-            if (lewdLv >= 15 && isClimaxing) {
+            // Lv.15: 高潮的时候获得生命恢复效果（哥布林在身体内时不触发生命恢复）
+            if (lewdLv >= 15 && isClimaxing && !isGoblinControlling(player)) {
                 int regenAmp = isClimaxLevel2 ? 1 : 0;
                 MobEffectInstance regen = player.getEffect(MobEffects.REGENERATION);
                 if (regen == null || regen.getAmplifier() < regenAmp || regen.getDuration() <= 5) {
@@ -3034,6 +3067,12 @@ public class BodyLogicHandler {
                 int soulBindDur = hasBrainwashHelmet ? 1200 : 600;
                 int climaxAmp = hasBrainwashLegs ? 1 : 0;
                 applyClimaxWithReason(player, climaxDur, climaxAmp, false, true, true, "被空体怪强行吸入");
+                player.getPersistentData().putBoolean("YsmHollowAbsorbClimaxSafe", true);
+                for (Entity mobEnt : level.getAllEntities()) {
+                    if (mobEnt instanceof net.minecraft.world.entity.Mob mob && mob.getTarget() == player) {
+                        mob.setTarget(null);
+                    }
+                }
                 player.addEffect(new MobEffectInstance(YsmBodyMod.SOUL_BINDING_EFFECT, soulBindDur, 0, false, true, true));
                 player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 4, true, false, true));
                 player.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, 40, 4, true, false, true));

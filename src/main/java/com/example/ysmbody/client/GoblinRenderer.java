@@ -153,9 +153,11 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
         float headYawOffset = Mth.wrapDegrees(headYaw - bodyYaw);
         float headPitch = Mth.lerp(partialTick, entity.xRotO, entity.getXRot());
         // 高潮 II 完全停步；高潮 I 仍可缓慢挪动并播放行走动画
-        float walkSpd = climaxLevel2 ? 0.0F : entity.walkAnimation.speed(partialTick);
+        double horizStep = Math.hypot(entity.getX() - entity.xo, entity.getZ() - entity.zo);
+        float rawWalkSpd = entity.walkAnimation.speed(partialTick);
+        float walkSpd = climaxLevel2 ? 0.0F : Math.max(rawWalkSpd, (float) Math.min(1.0, horizStep * 4.5));
         float walkPos = entity.walkAnimation.position(partialTick);
-        boolean moving = !climaxLevel2 && (walkSpd > 0.02F || entity.getDeltaMovement().horizontalDistanceSqr() > 0.0002);
+        boolean moving = !climaxLevel2 && (walkSpd > 0.015F || horizStep > 0.003 || entity.getDeltaMovement().horizontalDistanceSqr() > 0.0002);
         String anim = moving ? "walk" : "idle";
         float swing = climaxLevel2 ? 0.0F : entity.getAttackAnim(partialTick);
 
@@ -174,9 +176,10 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
             if (climaxing) {
                 poseStack.mulPose(Axis.YP.rotationDegrees(shiverDeg));
             }
-            YsmDummyRenderer.renderYsmModelExtended(
+            YsmDummyRenderer.renderYsmModelForEntity(
                     "goblin_possessed_body_" + entity.getId(),
                     bodyContents,
+                    entity,
                     bodyYaw,
                     headYawOffset,
                     headPitch,
@@ -219,9 +222,10 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
         // 3. 普通自由哥布林形态
         poseStack.pushPose();
         poseStack.scale(GOBLIN_SCALE, GOBLIN_SCALE, GOBLIN_SCALE);
-        YsmDummyRenderer.renderYsmModelExtended(
+        YsmDummyRenderer.renderYsmModelForEntity(
                 "goblin_free_" + entity.getId(),
                 getFreeGoblinContents(),
+                entity,
                 bodyYaw,
                 headYawOffset,
                 headPitch,

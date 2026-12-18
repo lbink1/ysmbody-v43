@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " D ",
+    "EUE",
+    "GDG"
+  ],
+  "key": {
+    "E": {
+      "item": "minecraft:ender_eye"
+    },
+    "D": {
+      "item": "minecraft:diamond"
+    },
+    "G": {
+      "item": "minecraft:emerald"
+    },
+    "U": {
+      "item": "ysmbody:universal_body_finder"
+    }
+  },
+  "result": {
+    "id": "ysmbody:body_beacon_teleporter",
+    "count": 1
+  }
+}

@@ -69,7 +69,6 @@ public class HollowBodyEntity extends Monster {
 
     public HollowBodyEntity(EntityType<? extends Monster> type, Level level) {
         super(type, level);
-        this.setSilent(true);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -129,7 +128,14 @@ public class HollowBodyEntity extends Monster {
         this.goalSelector.addGoal(2, new WaterAvoidingRandomStrollGoal(this, 0.8));
         this.goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 16.0F));
         this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
-        this.targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Player.class, true));
+        this.targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(
+                this,
+                Player.class,
+                10,
+                true,
+                false,
+                target -> !(target instanceof Player p && com.example.ysmbody.logic.BodyLogicHandler.isWearingHollowBody(p))
+        ));
     }
 
     @Override
@@ -387,6 +393,9 @@ public class HollowBodyEntity extends Monster {
     public void tick() {
         super.tick();
         if (!this.level().isClientSide && this.level() instanceof ServerLevel srvLevel) {
+            if (this.getTarget() instanceof Player tp && com.example.ysmbody.logic.BodyLogicHandler.isWearingHollowBody(tp)) {
+                this.setTarget(null);
+            }
             if (isGoblinControlled() && this.tickCount % 10 == 0) {
                 Entity ctrl = this.goblinControllerUuid != null ? srvLevel.getEntity(this.goblinControllerUuid) : null;
                 if (!(ctrl instanceof GoblinEntity g) || !g.isAlive() || g.getGoblinState() != GoblinEntity.STATE_RIDING_HOLLOW) {
@@ -441,16 +450,26 @@ public class HollowBodyEntity extends Monster {
         this.level().addFreshEntity(thrown);
     }
 
-    // Completely silent mob
     @Override
-    public boolean isSilent() {
-        return true;
+    public int getAmbientSoundInterval() {
+        // 约每 18 秒低频发出一次空体怪淫靡喘息，不吵闹
+        return 360;
+    }
+
+    @Override
+    protected float getSoundVolume() {
+        return 0.55F;
+    }
+
+    @Override
+    public float getVoicePitch() {
+        return 0.94F + this.random.nextFloat() * 0.14F;
     }
 
     @Nullable
     @Override
     protected SoundEvent getAmbientSound() {
-        return null;
+        return YsmBodyMod.HOLLOW_AMBIENT_SOUND.get();
     }
 
     @Nullable
@@ -514,6 +533,10 @@ public class HollowBodyEntity extends Monster {
         public boolean canUse() {
             if (mob.isGoblinControlled()) return false;
             LivingEntity target = mob.getTarget();
+            if (target instanceof Player p && com.example.ysmbody.logic.BodyLogicHandler.isWearingHollowBody(p)) {
+                mob.setTarget(null);
+                return false;
+            }
             return target != null && target.isAlive() && !(target instanceof Player p && (p.isSpectator() || p.isCreative()));
         }
 
@@ -564,6 +587,10 @@ public class HollowBodyEntity extends Monster {
 
         @Override
         public boolean canUse() {
+            if (hollow.getTarget() instanceof Player p && com.example.ysmbody.logic.BodyLogicHandler.isWearingHollowBody(p)) {
+                hollow.setTarget(null);
+                return false;
+            }
             return hollow.isGoblinControlled() && super.canUse();
         }
 

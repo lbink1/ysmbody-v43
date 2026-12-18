@@ -195,6 +195,14 @@ public class ClientPacketHandler {
         });
     }
 
+    public static void handleOpenBodyBeacon(com.example.ysmbody.network.OpenBodyBeaconPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            Minecraft.getInstance().setScreen(new BodyBeaconScreen(
+                    payload.mainHand(), payload.targetKeys(), payload.labels()
+            ));
+        });
+    }
+
     public static void handleOpenLewdnessTotem(com.example.ysmbody.network.OpenLewdnessTotemPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             Minecraft.getInstance().setScreen(new LewdnessTotemScreen(

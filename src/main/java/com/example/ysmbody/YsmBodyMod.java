@@ -41,6 +41,7 @@ import com.example.ysmbody.item.CleansingPotionItem;
 import com.example.ysmbody.item.HollowGoblinSpawnEggItem;
 import com.example.ysmbody.item.HolyWaterItem;
 import com.example.ysmbody.item.LoveJuiceBottleItem;
+import com.example.ysmbody.item.BodyBeaconTeleporterItem;
 import com.example.ysmbody.item.UniversalBodyFinderItem;
 import com.example.ysmbody.item.MysticTotemItem;
 import com.example.ysmbody.item.RemoteControllerItem;
@@ -140,6 +141,14 @@ public class YsmBodyMod {
     public static final DeferredHolder<SoundEvent, SoundEvent> NIPPLE_BELL_SOUND =
             SOUND_EVENTS.register("nipple_bell", () -> SoundEvent.createVariableRangeEvent(
                     ResourceLocation.fromNamespaceAndPath(MODID, "nipple_bell")));
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> HOLLOW_AMBIENT_SOUND =
+            SOUND_EVENTS.register("hollow_ambient", () -> SoundEvent.createVariableRangeEvent(
+                    ResourceLocation.fromNamespaceAndPath(MODID, "hollow_ambient")));
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> GOBLIN_LAUGH_SOUND =
+            SOUND_EVENTS.register("goblin_laugh", () -> SoundEvent.createVariableRangeEvent(
+                    ResourceLocation.fromNamespaceAndPath(MODID, "goblin_laugh")));
 
     public static final DeferredHolder<ArmorMaterial, ArmorMaterial> BRAINWASH_ARMOR_MATERIAL = ARMOR_MATERIALS.register("brainwash",
             () -> new ArmorMaterial(
@@ -423,6 +432,9 @@ public class YsmBodyMod {
     public static final DeferredItem<UniversalBodyFinderItem> UNIVERSAL_BODY_FINDER =
             ITEMS.register("universal_body_finder", () -> new UniversalBodyFinderItem(new Item.Properties().stacksTo(16)));
 
+    public static final DeferredItem<BodyBeaconTeleporterItem> BODY_BEACON_TELEPORTER =
+            ITEMS.register("body_beacon_teleporter", () -> new BodyBeaconTeleporterItem(new Item.Properties().stacksTo(16).rarity(Rarity.EPIC)));
+
     public static final DeferredHolder<EntityType<?>, EntityType<BodyEntity>> BODY_ENTITY =
             ENTITIES.register("body_entity", () -> EntityType.Builder.<BodyEntity>of(BodyEntity::new, MobCategory.MISC)
                     .sized(1.4F, 0.55F)
@@ -618,6 +630,7 @@ public class YsmBodyMod {
             event.accept(BODY_LOCATOR);
             event.accept(CABINET_KEY);
             event.accept(UNIVERSAL_BODY_FINDER);
+            event.accept(BODY_BEACON_TELEPORTER);
             event.accept(createV2TotemStack(MYSTIC_TOTEM));
             event.accept(createV2TotemStack(WONDER_TOTEM));
             event.accept(createV2TotemStack(BLACK_HOLE_TOTEM));

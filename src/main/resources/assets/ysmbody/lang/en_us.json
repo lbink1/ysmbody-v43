@@ -153,5 +153,9 @@
     "tooltip.ysmbody.cleansing_potion_hint": "Drink to reduce equipped body's Lewdness by 1 level while granting full Holy Water effects",
     "entity.ysmbody.goblin": "Goblin",
     "item.ysmbody.goblin_spawn_egg": "Goblin Spawn Egg",
-    "item.ysmbody.hollow_goblin_spawn_egg": "Hollow-Riding Goblin Spawn Egg"
+    "item.ysmbody.hollow_goblin_spawn_egg": "Hollow-Riding Goblin Spawn Egg",
+    "item.ysmbody.body_beacon_teleporter": "Body Beacon Device",
+    "tooltip.ysmbody.body_beacon_teleporter_hint": "Right-click to teleport yourself directly near a lost or Goblin-controlled body (consumes 1)",
+    "subtitles.ysmbody.hollow_ambient": "Hollow Body sighs",
+    "subtitles.ysmbody.goblin_laugh": "Goblin snickers wickedly"
 }

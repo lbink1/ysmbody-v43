@@ -17,5 +17,23 @@
       "ysmbody:nipple_bell_4",
       "ysmbody:nipple_bell_5"
     ]
+  },
+  "hollow_ambient": {
+    "subtitle": "subtitles.ysmbody.hollow_ambient",
+    "sounds": [
+      "ysmbody:hollow_ambient_1",
+      "ysmbody:hollow_ambient_2",
+      "ysmbody:hollow_ambient_3",
+      "ysmbody:hollow_ambient_4"
+    ]
+  },
+  "goblin_laugh": {
+    "subtitle": "subtitles.ysmbody.goblin_laugh",
+    "sounds": [
+      "ysmbody:goblin_laugh_1",
+      "ysmbody:goblin_laugh_2",
+      "ysmbody:goblin_laugh_3",
+      "ysmbody:goblin_laugh_4"
+    ]
   }
 }

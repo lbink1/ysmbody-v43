@@ -16,12 +16,15 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.WalkAnimationState;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
@@ -33,6 +36,7 @@ public class YsmDummyRenderer {
         @Nullable
         Entity fakeVehicle = null;
         int frozenInitTicks = 0;
+        int lastWalkTick = Integer.MIN_VALUE;
 
         DummyYsmPlayer(ClientLevel level, GameProfile profile) {
             super(level, profile);
@@ -61,6 +65,8 @@ public class YsmDummyRenderer {
     private static int nextDummyEntityId = -20000;
     private static Method getYsmRendererMethod;
     private static Method renderYsmPlayerMethod;
+    private static Field[] walkAnimFloatFields = null;
+    private static boolean walkAnimLookupDone = false;
     private static boolean initDone = false;
 
     private static void init() {
@@ -75,6 +81,32 @@ public class YsmDummyRenderer {
                     Player.class, float.class, float.class, PoseStack.class, MultiBufferSource.class, int.class
             );
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static void copyWalkAnimationState(WalkAnimationState src, WalkAnimationState dst) {
+        if (!walkAnimLookupDone) {
+            walkAnimLookupDone = true;
+            try {
+                java.util.List<Field> floats = new java.util.ArrayList<>();
+                for (Field f : WalkAnimationState.class.getDeclaredFields()) {
+                    if (f.getType() == float.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                        f.setAccessible(true);
+                        floats.add(f);
+                    }
+                }
+                walkAnimFloatFields = floats.toArray(new Field[0]);
+            } catch (Throwable ignored) {
+                walkAnimFloatFields = new Field[0];
+            }
+        }
+        if (walkAnimFloatFields != null && walkAnimFloatFields.length > 0) {
+            try {
+                for (Field f : walkAnimFloatFields) {
+                    f.setFloat(dst, f.getFloat(src));
+                }
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -122,8 +154,8 @@ public class YsmDummyRenderer {
             MultiBufferSource buffer,
             int packedLight
     ) {
-        return renderYsmModelExtended(
-                instanceKey, contents, yaw, headYawOffset, headPitch, crouching, extraAnim,
+        return renderYsmModelForEntity(
+                instanceKey, contents, null, yaw, headYawOffset, headPitch, crouching, extraAnim,
                 freezeAnimation, frozenFrameTick, walkSpeed, walkPosition,
                 ItemStack.EMPTY, 0.0F, false, partialTick, poseStack, buffer, packedLight
         );
@@ -132,6 +164,34 @@ public class YsmDummyRenderer {
     public static boolean renderYsmModelExtended(
             String instanceKey,
             BodyContents contents,
+            float yaw,
+            float headYawOffset,
+            float headPitch,
+            boolean crouching,
+            String extraAnim,
+            boolean freezeAnimation,
+            int frozenFrameTick,
+            float walkSpeed,
+            float walkPosition,
+            ItemStack mainHandItem,
+            float attackSwing,
+            boolean hideGoblinWeapons,
+            float partialTick,
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            int packedLight
+    ) {
+        return renderYsmModelForEntity(
+                instanceKey, contents, null, yaw, headYawOffset, headPitch, crouching, extraAnim,
+                freezeAnimation, frozenFrameTick, walkSpeed, walkPosition,
+                mainHandItem, attackSwing, hideGoblinWeapons, partialTick, poseStack, buffer, packedLight
+        );
+    }
+
+    public static boolean renderYsmModelForEntity(
+            String instanceKey,
+            BodyContents contents,
+            @Nullable LivingEntity sourceEntity,
             float yaw,
             float headYawOffset,
             float headPitch,
@@ -168,7 +228,7 @@ public class YsmDummyRenderer {
             }
 
             dummy.setInvisible(false);
-            dummy.setOnGround(true);
+            dummy.setOnGround(sourceEntity == null || sourceEntity.onGround());
             dummy.setDeltaMovement(Vec3.ZERO);
             dummy.bob = 0.0F;
             dummy.oBob = 0.0F;
@@ -180,9 +240,11 @@ public class YsmDummyRenderer {
             dummy.forceSitting = false;
             dummy.fakeVehicle = null;
 
-            // Map standard YSM action names to entity pose/motion states so they evaluate properly!
             String animToPlay = extraAnim == null ? "" : extraAnim;
             boolean isCrouch = crouching || "sneak".equals(animToPlay);
+            boolean wantsWalkMotion = false;
+            float effectiveWalkSpeed = 0.0F;
+
             if ("sit".equals(animToPlay) || "ride".equals(animToPlay)) {
                 dummy.setPose(Pose.STANDING);
                 dummy.setSwimming(false);
@@ -216,34 +278,87 @@ public class YsmDummyRenderer {
                 animToPlay = "";
             } else if ("walk".equals(animToPlay)) {
                 dummy.setPose(isCrouch ? Pose.CROUCHING : Pose.STANDING);
-                float spd = walkSpeed > 0.01F ? walkSpeed : 0.65F;
-                dummy.walkAnimation.setSpeed(spd);
-                dummy.walkAnimation.update(spd * 0.45F, 1.0F);
+                dummy.setSwimming(false);
+                dummy.setSprinting(false);
+                wantsWalkMotion = !freezeAnimation;
+                effectiveWalkSpeed = walkSpeed > 0.01F ? walkSpeed : 0.65F;
                 animToPlay = "";
             } else if ("run".equals(animToPlay)) {
                 dummy.setPose(Pose.STANDING);
+                dummy.setSwimming(false);
                 dummy.setSprinting(true);
-                float spd = walkSpeed > 0.01F ? walkSpeed : 1.0F;
-                dummy.walkAnimation.setSpeed(spd);
-                dummy.walkAnimation.update(spd * 0.55F, 1.0F);
+                wantsWalkMotion = !freezeAnimation;
+                effectiveWalkSpeed = walkSpeed > 0.01F ? walkSpeed : 1.0F;
                 animToPlay = "";
             } else {
                 dummy.setPose(isCrouch ? Pose.CROUCHING : Pose.STANDING);
                 dummy.setSwimming(false);
                 dummy.setSprinting(false);
-                if (!freezeAnimation && walkSpeed > 0.005F) {
-                    dummy.walkAnimation.setSpeed(walkSpeed);
-                    dummy.walkAnimation.update(walkSpeed * 0.45F, 1.0F);
-                } else {
-                    dummy.walkAnimation.setSpeed(0.0F);
-                    dummy.walkAnimation.update(0.0F, 1.0F);
-                    dummy.walkAnimation.setSpeed(0.0F);
+                if (!freezeAnimation && walkSpeed > 0.015F) {
+                    wantsWalkMotion = true;
+                    effectiveWalkSpeed = walkSpeed;
                 }
                 if ("idle".equals(animToPlay) || "sneak".equals(animToPlay)) {
                     animToPlay = "";
                 }
             }
             dummy.setShiftKeyDown(isCrouch);
+
+            // 同步真实移动位置、位移增量与 WalkAnimationState，使 YSM 的 query.ground_speed / is_moving / limbSwing 完整触发走路动画
+            int currentClientTick = sourceEntity != null ? sourceEntity.tickCount : (mc.player != null ? mc.player.tickCount : 0);
+            if (wantsWalkMotion) {
+                if (sourceEntity != null) {
+                    dummy.setPosRaw(sourceEntity.getX(), sourceEntity.getY(), sourceEntity.getZ());
+                    double rdx = sourceEntity.getX() - sourceEntity.xo;
+                    double rdy = sourceEntity.getY() - sourceEntity.yo;
+                    double rdz = sourceEntity.getZ() - sourceEntity.zo;
+                    double horiz = Math.hypot(rdx, rdz);
+                    if (horiz < 0.02) {
+                        // 网络插值帧间位置未变时补足前向位移，避免 YSM 走路动画断帧
+                        double synth = Math.max(0.13, Math.min(0.26, effectiveWalkSpeed * 0.22));
+                        double rad = Math.toRadians(yaw);
+                        rdx = -Math.sin(rad) * synth;
+                        rdz = Math.cos(rad) * synth;
+                    }
+                    dummy.xo = dummy.getX() - rdx;
+                    dummy.yo = dummy.getY() - rdy;
+                    dummy.zo = dummy.getZ() - rdz;
+                    dummy.setDeltaMovement(rdx, rdy, rdz);
+                    dummy.walkDist = sourceEntity.walkDist;
+                    dummy.walkDistO = sourceEntity.walkDistO;
+                    copyWalkAnimationState(sourceEntity.walkAnimation, dummy.walkAnimation);
+                } else {
+                    double synth = Math.max(0.14, Math.min(0.26, effectiveWalkSpeed * 0.22));
+                    double rad = Math.toRadians(yaw);
+                    double sdx = -Math.sin(rad) * synth;
+                    double sdz = Math.cos(rad) * synth;
+                    dummy.xo = 0.0;
+                    dummy.yo = 0.0;
+                    dummy.zo = 0.0;
+                    dummy.setPosRaw(sdx, 0.0, sdz);
+                    dummy.setDeltaMovement(sdx, 0.0, sdz);
+                    if (dummy.lastWalkTick != currentClientTick) {
+                        dummy.lastWalkTick = currentClientTick;
+                        dummy.walkAnimation.update(effectiveWalkSpeed, 0.4F);
+                    }
+                }
+            } else {
+                if (sourceEntity != null) {
+                    dummy.setPosRaw(sourceEntity.getX(), sourceEntity.getY(), sourceEntity.getZ());
+                    dummy.xo = sourceEntity.getX();
+                    dummy.yo = sourceEntity.getY();
+                    dummy.zo = sourceEntity.getZ();
+                } else {
+                    dummy.setPosRaw(0.0, 0.0, 0.0);
+                    dummy.xo = 0.0;
+                    dummy.yo = 0.0;
+                    dummy.zo = 0.0;
+                }
+                dummy.setDeltaMovement(Vec3.ZERO);
+                dummy.walkAnimation.setSpeed(0.0F);
+                dummy.walkAnimation.update(0.0F, 1.0F);
+                dummy.walkAnimation.setSpeed(0.0F);
+            }
 
             // Freeze at the exact captured frame tick (allow 4 init ticks so YSM sit/ride controller snaps into sitting pose, then freeze solid)
             boolean settlingFrozenPose = false;
@@ -257,7 +372,7 @@ public class YsmDummyRenderer {
                 }
             } else {
                 dummy.frozenInitTicks = 0;
-                dummy.tickCount = mc.player != null ? mc.player.tickCount : 0;
+                dummy.tickCount = currentClientTick;
             }
 
             dummy.setYRot(yaw);

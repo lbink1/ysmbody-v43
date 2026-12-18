@@ -43,4 +43,8 @@ public class ClientPayloadBridge {
     public static void handleOpenLewdnessTotem(OpenLewdnessTotemPayload payload, IPayloadContext context) {
         ClientPacketHandler.handleOpenLewdnessTotem(payload, context);
     }
+
+    public static void handleOpenBodyBeacon(OpenBodyBeaconPayload payload, IPayloadContext context) {
+        ClientPacketHandler.handleOpenBodyBeacon(payload, context);
+    }
 }

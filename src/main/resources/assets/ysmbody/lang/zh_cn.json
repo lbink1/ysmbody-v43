@@ -153,5 +153,9 @@
     "tooltip.ysmbody.cleansing_potion_hint": "饮用后降低当前穿戴身体 1 级淫乱度，并同时附带圣水的全部净化与增益效果",
     "entity.ysmbody.goblin": "哥布林",
     "item.ysmbody.goblin_spawn_egg": "哥布林刷怪蛋",
-    "item.ysmbody.hollow_goblin_spawn_egg": "空体哥布林刷怪蛋"
+    "item.ysmbody.hollow_goblin_spawn_egg": "空体哥布林刷怪蛋",
+    "item.ysmbody.body_beacon_teleporter": "信标装置",
+    "tooltip.ysmbody.body_beacon_teleporter_hint": "右键扫描所有遗落在外或被哥布林控制的身体，选择后可直接将自己传送至目标身体附近（消耗1个）",
+    "subtitles.ysmbody.hollow_ambient": "空体怪的喘息",
+    "subtitles.ysmbody.goblin_laugh": "哥布林邪恶的咯咯笑"
 }

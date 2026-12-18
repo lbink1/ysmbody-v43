@@ -85,14 +85,16 @@ public class HollowBodyRenderer extends EntityRenderer<HollowBodyEntity> {
         float headYaw = Mth.rotLerp(partialTick, entity.yHeadRotO, entity.yHeadRot);
         float headYawOffset = Mth.wrapDegrees(headYaw - bodyYaw);
         float headPitch = Mth.lerp(partialTick, entity.xRotO, entity.getXRot());
-        float walkSpd = entity.walkAnimation.speed(partialTick);
+        double horizStep = Math.hypot(entity.getX() - entity.xo, entity.getZ() - entity.zo);
+        float walkSpd = Math.max(entity.walkAnimation.speed(partialTick), (float) Math.min(1.0, horizStep * 4.5));
         float walkPos = entity.walkAnimation.position(partialTick);
-        boolean moving = walkSpd > 0.02F || entity.getDeltaMovement().horizontalDistanceSqr() > 0.0002;
+        boolean moving = walkSpd > 0.015F || horizStep > 0.003 || entity.getDeltaMovement().horizontalDistanceSqr() > 0.0002;
         String anim = moving ? "walk" : "idle";
 
-        boolean loadedRealSkin = YsmDummyRenderer.renderYsmModelExtended(
+        boolean loadedRealSkin = YsmDummyRenderer.renderYsmModelForEntity(
                 "hollow_" + entity.getId(),
                 contents,
+                entity,
                 bodyYaw,
                 headYawOffset,
                 headPitch,

@@ -6,6 +6,7 @@ import com.example.ysmbody.block.BodyPodBlockEntity;
 import com.example.ysmbody.block.LoveJuiceCollectorBlockEntity;
 import com.example.ysmbody.entity.PodSeatEntity;
 import com.example.ysmbody.entity.BodyEntity;
+import com.example.ysmbody.entity.GoblinEntity;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -92,6 +93,10 @@ public class NetworkHandler {
         });
         registrar.playToServer(UpdateLewdnessTotemPayload.TYPE, UpdateLewdnessTotemPayload.STREAM_CODEC, NetworkHandler::handleUpdateLewdnessTotem);
         registrar.playToServer(LeaveFixedDildoPayload.TYPE, LeaveFixedDildoPayload.STREAM_CODEC, NetworkHandler::handleLeaveFixedDildo);
+        registrar.playToClient(OpenBodyBeaconPayload.TYPE, OpenBodyBeaconPayload.STREAM_CODEC, (payload, ctx) -> {
+            if (FMLEnvironment.dist.isClient()) ClientPayloadBridge.handleOpenBodyBeacon(payload, ctx);
+        });
+        registrar.playToServer(TeleportToBodyBeaconPayload.TYPE, TeleportToBodyBeaconPayload.STREAM_CODEC, NetworkHandler::handleTeleportToBodyBeacon);
     }
 
     private static void handleUpdateLewdnessTotem(UpdateLewdnessTotemPayload payload, IPayloadContext context) {
@@ -280,6 +285,129 @@ public class NetworkHandler {
                             + " §f将遗落在外的身体 §b" + modelName + " §7(" + ownerName + ") §f传送到了自己脚下！"
             );
             sender.server.getPlayerList().broadcastSystemMessage(broadcast, false);
+        });
+    }
+
+    private static void handleTeleportToBodyBeacon(TeleportToBodyBeaconPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer sender)) return;
+            InteractionHand hand = payload.mainHand() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+            ItemStack held = sender.getItemInHand(hand);
+            if (!held.is(YsmBodyMod.BODY_BEACON_TELEPORTER.get())) return;
+            if (BodyLogicHandler.isInTrainingPod(sender) || BodyLogicHandler.isGoblinControlling(sender)) {
+                sender.displayClientMessage(Component.literal("§c当前状态无法使用信标装置进行传送"), true);
+                return;
+            }
+
+            String[] parts = payload.targetKey().split("\\|", 3);
+            if (parts.length != 3) return;
+            String kind = parts[0];
+            ResourceLocation dimLoc = ResourceLocation.tryParse(parts[1]);
+            UUID targetUuid;
+            try {
+                targetUuid = UUID.fromString(parts[2]);
+            } catch (IllegalArgumentException e) {
+                return;
+            }
+            if (dimLoc == null) return;
+            ServerLevel targetLevel = sender.server.getLevel(ResourceKey.create(Registries.DIMENSION, dimLoc));
+            if (targetLevel == null) return;
+
+            WildBodySavedData wildData = WildBodySavedData.get(sender.server);
+            Entity loadedTarget = targetLevel.getEntity(targetUuid);
+            BlockPos rawTargetPos = null;
+            String modelName = "未知身体";
+            String ownerName = "无署名";
+            boolean goblinControlled = false;
+
+            if (loadedTarget != null && loadedTarget.isAlive()) {
+                if ("E".equals(kind) && loadedTarget instanceof BodyEntity bodyEnt) {
+                    BodyContents c = bodyEnt.getBodyStack().get(YsmBodyMod.BODY_CONTENTS.get());
+                    if (c != null && c.hollowBody()) return;
+                    if (c != null) {
+                        if (!c.modelDisplayName().isBlank()) modelName = c.modelDisplayName();
+                        if (!c.getEffectiveOverheadName().isBlank()) ownerName = c.getEffectiveOverheadName();
+                    }
+                    rawTargetPos = bodyEnt.blockPosition();
+                } else if ("I".equals(kind) && loadedTarget instanceof ItemEntity itemEnt && itemEnt.getItem().is(YsmBodyMod.BODY_SHELL.get())) {
+                    BodyContents c = itemEnt.getItem().get(YsmBodyMod.BODY_CONTENTS.get());
+                    if (c != null && c.hollowBody()) return;
+                    if (c != null) {
+                        if (!c.modelDisplayName().isBlank()) modelName = c.modelDisplayName();
+                        if (!c.getEffectiveOverheadName().isBlank()) ownerName = c.getEffectiveOverheadName();
+                    }
+                    rawTargetPos = itemEnt.blockPosition();
+                } else if ("G".equals(kind) && loadedTarget instanceof GoblinEntity goblin && !goblin.getPossessedBodyStack().isEmpty()) {
+                    BodyContents c = goblin.getPossessedBodyStack().get(YsmBodyMod.BODY_CONTENTS.get());
+                    if (c != null && c.hollowBody()) return;
+                    if (c != null) {
+                        if (!c.modelDisplayName().isBlank()) modelName = c.modelDisplayName();
+                        if (!c.getEffectiveOverheadName().isBlank()) ownerName = c.getEffectiveOverheadName();
+                    }
+                    rawTargetPos = goblin.blockPosition();
+                    goblinControlled = true;
+                }
+            } else {
+                WildBodySavedData.WildBodyEntry entry = wildData.getEntry(targetUuid);
+                if (entry == null || entry.bodyStack() == null || entry.bodyStack().isEmpty()) {
+                    sender.displayClientMessage(Component.literal("§c目标身体已不在原地或已被取走"), true);
+                    return;
+                }
+                long chunkKey = ChunkPos.asLong(entry.pos().getX() >> 4, entry.pos().getZ() >> 4);
+                if (targetLevel.areEntitiesLoaded(chunkKey)) {
+                    wildData.removeEntity(targetUuid);
+                    sender.displayClientMessage(Component.literal("§c目标身体已不在原地或已被取走"), true);
+                    return;
+                }
+                BodyContents c = entry.bodyStack().get(YsmBodyMod.BODY_CONTENTS.get());
+                if (c != null && c.hollowBody()) {
+                    wildData.removeEntity(targetUuid);
+                    return;
+                }
+                if (c != null) {
+                    if (!c.modelDisplayName().isBlank()) modelName = c.modelDisplayName();
+                    if (!c.getEffectiveOverheadName().isBlank()) ownerName = c.getEffectiveOverheadName();
+                }
+                rawTargetPos = entry.pos();
+                goblinControlled = "G".equals(entry.kind());
+            }
+
+            if (rawTargetPos == null) {
+                sender.displayClientMessage(Component.literal("§c目标身体已不在原地或已被取走"), true);
+                return;
+            }
+
+            BodyLogicHandler.preloadChunksAround(targetLevel, rawTargetPos, 1);
+            BlockPos preferred = rawTargetPos.offset(1, 0, 1);
+            BlockPos safePos = BodyLogicHandler.findNearestSafeGround(targetLevel, preferred);
+
+            if (!sender.getAbilities().instabuild) {
+                held.shrink(1);
+            }
+
+            sender.stopRiding();
+            sender.fallDistance = 0.0F;
+            sender.teleportTo(
+                    targetLevel,
+                    safePos.getX() + 0.5,
+                    safePos.getY() + 0.05,
+                    safePos.getZ() + 0.5,
+                    sender.getYRot(),
+                    sender.getXRot()
+            );
+
+            targetLevel.playSound(null, safePos, SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.9F, 1.35F);
+            targetLevel.playSound(null, safePos, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.85F, 1.05F);
+            targetLevel.sendParticles(
+                    net.minecraft.core.particles.ParticleTypes.PORTAL,
+                    safePos.getX() + 0.5, safePos.getY() + 1.0, safePos.getZ() + 0.5,
+                    28, 0.45, 0.8, 0.45, 0.25
+            );
+            String stateTag = goblinControlled ? " §c(被哥布林控制)" : "";
+            sender.sendSystemMessage(Component.literal(
+                    "§3[信标装置] §f已传送至身体 §b" + modelName + " §7(" + ownerName + ")" + stateTag
+                            + " §f附近 (" + safePos.getX() + ", " + safePos.getY() + ", " + safePos.getZ() + ")！"
+            ));
         });
     }
 
