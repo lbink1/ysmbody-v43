@@ -1536,10 +1536,9 @@ public class BodyLogicHandler {
             level.sendParticles(ParticleTypes.POOF, spawnPos.x, spawnPos.y + 0.9, spawnPos.z, 18, 0.35, 0.5, 0.35, 0.04);
         } else if (goblinControllingNow && attachedGoblin != null && attachedGoblin.isAlive()) {
             handledHollowOrPod = true;
-            // 从玩家主手或快捷栏夺取最强近战武器，由哥布林拿着玩家身体与武器攻击玩家（击败哥布林后 100% 完整返还）
-            ItemStack snatchedWeapon = snatchBestMeleeWeaponForGoblin(player);
+            // 不抢走玩家快捷装备栏 (0..8) 的任何物品，哥布林仅从身体内部背包取出武器
             attachedGoblin.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, player.getYRot(), 0.0F);
-            attachedGoblin.takeOverDetachedPlayerBody(packedBody, snatchedWeapon, player, GoblinEntity.STATE_POSSESSED_ATTACK);
+            attachedGoblin.takeOverDetachedPlayerBody(packedBody, ItemStack.EMPTY, player, GoblinEntity.STATE_POSSESSED_ATTACK);
             // 把脱离后的史莱姆玩家往后轻推一小段，方便立刻反击
             float yawRad = (float) Math.toRadians(player.getYRot());
             double pushX = -Math.sin(yawRad) * 0.45;
