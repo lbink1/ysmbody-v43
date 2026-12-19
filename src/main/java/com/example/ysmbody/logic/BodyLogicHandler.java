@@ -3847,6 +3847,7 @@ public class BodyLogicHandler {
                 applySlimeVisuals(player);
             }
             syncPlayerState(player);
+            syncPostTrainState(player);
         }
     }
 
@@ -4472,6 +4473,51 @@ public class BodyLogicHandler {
         detachBodyInternal(player, spawnPos, true);
     }
 
+    private static void copyLiveBodyAttachmentState(PlayerBodyAttachment src, PlayerBodyAttachment dst) {
+        dst.setExcretionActive(src.isExcretionActive());
+        dst.setExcretionLastDuration(src.getExcretionLastDuration());
+        dst.setPrankExcretionActive(src.isPrankExcretionActive());
+        dst.setPrankExcretionLastDuration(src.getPrankExcretionLastDuration());
+        dst.setClimaxCooldownTicks(src.getClimaxCooldownTicks());
+        dst.setPostClimaxImmunityTicks(src.getPostClimaxImmunityTicks());
+        dst.setCharmClimaxActive(src.isCharmClimaxActive());
+        dst.setEggClimaxSustained(src.isEggClimaxSustained());
+        dst.setPostTrainWeakTicks(src.getPostTrainWeakTicks());
+        dst.setPostTrainAfterglowTicks(src.getPostTrainAfterglowTicks());
+        dst.setLewdArousal(src.getLewdArousal());
+        dst.setHolyWaterUnlockTicks(src.getHolyWaterUnlockTicks());
+        dst.setPendingLewdnessTicks(src.getPendingLewdnessTicks());
+        dst.setStoredClimaxTicks(src.getStoredClimaxTicks());
+        dst.setChastityReleaseTicks(src.getChastityReleaseTicks());
+        dst.setLiveLewdnessPoints(src.getLiveLewdnessPoints());
+        dst.setLiveDildoChance(src.getLiveDildoChance());
+        dst.setLiveBellChance(src.getLiveBellChance());
+    }
+
+    private static void resetLiveBodyAttachmentState(PlayerBodyAttachment att) {
+        att.setEquippedBody(ItemStack.EMPTY);
+        att.setExcretionActive(false);
+        att.setExcretionLastDuration(0);
+        att.setPrankExcretionActive(false);
+        att.setPrankExcretionLastDuration(0);
+        att.setClimaxCooldownTicks(-1);
+        att.setPostClimaxImmunityTicks(0);
+        att.setCharmClimaxActive(false);
+        att.setEggClimaxSustained(false);
+        att.setPostTrainWeakTicks(0);
+        att.setPostTrainAfterglowTicks(0);
+        att.setLewdArousal(0);
+        att.setHolyWaterUnlockTicks(0);
+        att.setPendingLewdnessTicks(0);
+        att.setStoredClimaxTicks(0);
+        att.setChastityReleaseTicks(0);
+        att.setLiveLewdnessPoints(-1);
+        att.setLiveDildoChance(-1);
+        att.setLiveBellChance(-1);
+        att.clearFixedDildo();
+        att.setGoblinControlState(0);
+    }
+
     @SubscribeEvent
     public static void onPlayerClone(PlayerEvent.Clone event) {
         if (!(event.getEntity() instanceof ServerPlayer newPlayer)) return;
@@ -4480,6 +4526,9 @@ public class BodyLogicHandler {
         PlayerBodyAttachment oldAtt = oldPlayer.getData(YsmBodyMod.PLAYER_BODY);
         PlayerBodyAttachment newAtt = newPlayer.getData(YsmBodyMod.PLAYER_BODY);
         newAtt.updateSafePos(oldAtt.getLastSafePos(), oldAtt.getLastSafeDim());
+        newAtt.clearFixedDildo();
+        newAtt.setGoblinControlState(0);
+
         if (oldPlayer.getPersistentData().contains("YsmLastBodyDim")) {
             newPlayer.getPersistentData().putString("YsmLastBodyDim", oldPlayer.getPersistentData().getString("YsmLastBodyDim"));
         }
@@ -4487,36 +4536,69 @@ public class BodyLogicHandler {
             newPlayer.getPersistentData().putLong("YsmLastBodyPos", oldPlayer.getPersistentData().getLong("YsmLastBodyPos"));
         }
 
-        if (event.isWasDeath() && oldAtt.hasBody() && (hasBindingCurse(oldPlayer) || hasPostTrainBinding(oldPlayer))) {
+        if (!event.isWasDeath()) {
+            // 末地返回传送门（击败末影龙后返回主世界）会触发非死亡 Clone：必须完整保留穿戴中的身体与所有动态状态，
+            // 且不可覆盖原版 restoreFrom 已经同步好的实时背包与护甲
+            if (oldAtt.hasBody()) {
+                flushDynamicBodyState(oldPlayer, false);
+                newAtt.setEquippedBody(oldAtt.getEquippedBody().copy());
+                copyLiveBodyAttachmentState(oldAtt, newAtt);
+                if (oldPlayer.getPersistentData().contains("YsmClimaxEligibleForLewdness")) {
+                    newPlayer.getPersistentData().putBoolean("YsmClimaxEligibleForLewdness",
+                            oldPlayer.getPersistentData().getBoolean("YsmClimaxEligibleForLewdness"));
+                }
+                if (oldPlayer.getPersistentData().contains("YsmAutoLewdChatTicks")) {
+                    newPlayer.getPersistentData().putInt("YsmAutoLewdChatTicks",
+                            oldPlayer.getPersistentData().getInt("YsmAutoLewdChatTicks"));
+                }
+                BodyContents contents = newAtt.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+                if (contents != null) {
+                    applyBodyVisuals(newPlayer, contents);
+                }
+            } else {
+                resetLiveBodyAttachmentState(newAtt);
+                applySlimeVisuals(newPlayer);
+            }
+        } else if (oldAtt.hasBody() && (hasBindingCurse(oldPlayer) || hasPostTrainBinding(oldPlayer))) {
+            flushDynamicBodyState(oldPlayer, false);
             newAtt.setEquippedBody(oldAtt.getEquippedBody().copy());
+            copyLiveBodyAttachmentState(oldAtt, newAtt);
             BodyContents contents = newAtt.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
             if (contents != null) {
                 loadBodySlotsIntoPlayer(newPlayer, contents);
                 applyBodyVisuals(newPlayer, contents);
             }
         } else {
-            newAtt.setEquippedBody(ItemStack.EMPTY);
+            resetLiveBodyAttachmentState(newAtt);
             applySlimeVisuals(newPlayer);
         }
         syncPlayerState(newPlayer);
         syncShopState(newPlayer);
+        syncPostTrainState(newPlayer);
     }
 
     @SubscribeEvent
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
-            if (att.hasBody()) {
-                BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
-                if (contents != null) {
-                    applyBodyVisuals(player, contents);
+            Runnable applyAndSync = () -> {
+                if (!player.isAlive() || player.hasDisconnected()) return;
+                PlayerBodyAttachment att = player.getData(YsmBodyMod.PLAYER_BODY);
+                att.clearFixedDildo();
+                if (att.hasBody()) {
+                    BodyContents contents = att.getEquippedBody().get(YsmBodyMod.BODY_CONTENTS.get());
+                    if (contents != null) {
+                        applyBodyVisuals(player, contents);
+                    }
+                } else {
+                    applySlimeVisuals(player);
                 }
-            } else {
-                applySlimeVisuals(player);
-            }
-            syncPlayerState(player);
-            syncShopState(player);
-            syncPostTrainState(player);
+                syncPlayerState(player);
+                syncShopState(player);
+                syncPostTrainState(player);
+            };
+            applyAndSync.run();
+            // 末地返回或重生时延后 1 tick 再同步一次，避免与其他模组（如 YSM 自身重生监听）发生时序覆盖
+            player.server.execute(applyAndSync);
         }
     }
 }
