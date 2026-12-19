@@ -398,7 +398,24 @@ public class YsmBridge {
         }
     }
 
+    private static final Map<Player, String> DUMMY_APPLIED_MODEL_TEX =
+            Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    private static boolean isEquivalentModelId(String target, String current) {
+        if (target == null || current == null || current.isEmpty()) return false;
+        if (target.equals(current)) return true;
+        String tNorm = target.endsWith(".ysm") ? target.substring(0, target.length() - 4) : target;
+        String cNorm = current.endsWith(".ysm") ? current.substring(0, current.length() - 4) : current;
+        if (tNorm.equals(cNorm)) return true;
+        if (cNorm.endsWith("/" + tNorm) || tNorm.endsWith("/" + cNorm)) return true;
+        return false;
+    }
+
     public static boolean updateClientPlayerYsm(Player player, String modelId, String textureId, String extraAnim, float partialTick, boolean freezeAnimation) {
+        return updateClientPlayerYsm(player, modelId, textureId, extraAnim, partialTick, freezeAnimation, true);
+    }
+
+    public static boolean updateClientPlayerYsm(Player player, String modelId, String textureId, String extraAnim, float partialTick, boolean freezeAnimation, boolean shouldTick) {
         initClient();
         if (clientGetOptionalMethod == null || clientSetModelAndTexMethod == null) return false;
         try {
@@ -420,9 +437,20 @@ public class YsmBridge {
                 Object m = clientModelIdField.get(cap);
                 if (m instanceof String s) currentModel = s;
             }
+            String currentTex = "";
+            if (clientTextureIdField != null) {
+                Object t = clientTextureIdField.get(cap);
+                if (t instanceof String s) currentTex = normalizeTextureId(s);
+            }
             Object loadedObj = clientLoadedModelField != null ? clientLoadedModelField.get(cap) : null;
 
-            boolean modelChanged = !targetModel.equals(currentModel) || loadedObj == null;
+            String desiredKey = targetModel + "|" + targetTex;
+            String prevApplied = DUMMY_APPLIED_MODEL_TEX.get(player);
+            boolean alreadyLoaded = loadedObj != null
+                    && (desiredKey.equals(prevApplied) || isEquivalentModelId(targetModel, currentModel))
+                    && ("default".equals(targetModel) || isLoadedNonDefault(cap));
+
+            boolean modelChanged = !alreadyLoaded;
             if (modelChanged) {
                 String[] texCandidates = targetTex.isEmpty() ? new String[]{"", "default"} : new String[]{targetTex, ""};
                 String[] modelCandidates;
@@ -450,8 +478,12 @@ public class YsmBridge {
                     }
                     if (loaded) break;
                 }
-            } else if (!targetTex.isEmpty() && clientSetTextureMethod != null) {
+                if (loaded || "default".equals(targetModel)) {
+                    DUMMY_APPLIED_MODEL_TEX.put(player, desiredKey);
+                }
+            } else if (!targetTex.isEmpty() && !targetTex.equals(currentTex) && !desiredKey.equals(prevApplied) && clientSetTextureMethod != null) {
                 clientSetTextureMethod.invoke(cap, targetTex);
+                DUMMY_APPLIED_MODEL_TEX.put(player, desiredKey);
             }
 
             if (extraAnim != null && !extraAnim.isEmpty() && !"idle".equals(extraAnim) && clientPlayExtraAnimMethod != null) {
@@ -461,7 +493,7 @@ public class YsmBridge {
                 }
             }
 
-            if (clientTickMethod != null && (modelChanged || !freezeAnimation)) {
+            if (clientTickMethod != null && (modelChanged || (!freezeAnimation && shouldTick))) {
                 try {
                     clientTickMethod.invoke(cap);
                 } catch (Throwable ignoredTick) {

@@ -9,6 +9,7 @@ import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.network.chat.Component;
@@ -20,9 +21,21 @@ import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
 
+import java.util.HashMap;
+import java.util.Map;
+
 public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
     private static final float GOBLIN_SCALE = 0.68F;
     private static final double HUG_BACK_DIST = 0.22;
+
+    private static final class MotionTracker {
+        double lastX;
+        double lastZ;
+        int lastMovingTick;
+        boolean initialized;
+    }
+
+    private static final Map<Integer, MotionTracker> MOTION_TRACKERS = new HashMap<>();
 
     public GoblinRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -32,6 +45,47 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
     @Override
     protected boolean shouldShowName(GoblinEntity entity) {
         return false;
+    }
+
+    @Override
+    public boolean shouldRender(GoblinEntity entity, Frustum camera, double camX, double camY, double camZ) {
+        if (entity.isAttachedToHost()) {
+            Entity host = entity.level().getEntity(entity.getHostEntityId());
+            if (host != null && host.isAlive()) {
+                return camera.isVisible(host.getBoundingBoxForCulling().inflate(1.2));
+            }
+        }
+        if (entity.isPossessingBodyEntity()) {
+            return camera.isVisible(entity.getBoundingBoxForCulling().inflate(0.6));
+        }
+        return super.shouldRender(entity, camera, camX, camY, camZ);
+    }
+
+    private static boolean computeSmoothMoving(GoblinEntity entity, float partialTick, boolean climaxLevel2) {
+        if (climaxLevel2) return false;
+        if (MOTION_TRACKERS.size() > 128) {
+            MOTION_TRACKERS.clear();
+        }
+        MotionTracker tr = MOTION_TRACKERS.computeIfAbsent(entity.getId(), k -> new MotionTracker());
+        double curX = entity.getX();
+        double curZ = entity.getZ();
+        double stepFromPrev = tr.initialized ? Math.hypot(curX - tr.lastX, curZ - tr.lastZ) : 0.0;
+        tr.lastX = curX;
+        tr.lastZ = curZ;
+        tr.initialized = true;
+
+        double horizStep = Math.hypot(curX - entity.xo, curZ - entity.zo);
+        float walkSpd = entity.walkAnimation.speed(partialTick);
+        boolean activeNow = walkSpd > 0.015F
+                || horizStep > 0.0025
+                || stepFromPrev > 0.0025
+                || entity.getDeltaMovement().horizontalDistanceSqr() > 0.0002;
+        if (activeNow) {
+            tr.lastMovingTick = entity.tickCount;
+            return true;
+        }
+        // 保持 5 tick 平滑滞回，防止客户端 3-tick 同步包间隔造成跑/站闪烁或动作卡住
+        return (entity.tickCount - tr.lastMovingTick) <= 5;
     }
 
     private static BodyContents getFreeGoblinContents() {
@@ -110,7 +164,6 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
             float deadYaw = Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot);
             float rawProg = ((float) entity.deathTime + partialTick - 1.0F) / 12.0F;
             float deathProgress = Mth.clamp(rawProg, 0.0F, 1.0F);
-            // 平滑缓出：迅速向后翻倒并平躺在地面
             deathProgress = 1.0F - (1.0F - deathProgress) * (1.0F - deathProgress);
 
             poseStack.pushPose();
@@ -148,10 +201,9 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
         boolean climaxing = climaxLv > 0;
         boolean climaxLevel2 = climaxLv >= 2;
         boolean bodyCrouching = entity.isForcedCrouching();
-        // 与玩家完全一致的高潮颤抖幅度：高潮 I 为 2.8°，高潮 II 为 4.8°
         float shiverDeg = climaxing ? (float) (Math.cos((double) time * 3.25) * (climaxLevel2 ? 4.8 : 2.8)) : 0.0F;
 
-        // 1. 抱在空体怪或玩家背后（完全静止的坐姿抱背，双脚抬起，小体型）
+        // 1. 抱在空体怪或玩家背后（采用宿主实时位置与宿主光照，避免移动时因网络延迟或穿墙产生闪烁）
         if (state == GoblinEntity.STATE_RIDING_HOLLOW
                 || state == GoblinEntity.STATE_CLINGING_PLAYER
                 || state == GoblinEntity.STATE_CONTROLLING_PLAYER) {
@@ -178,9 +230,11 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
             double offsetY = (hy - gy) + (livingHost.isCrouching() ? 0.26 : 0.42);
             double offsetZ = (hz - gz) - Math.cos(rad) * HUG_BACK_DIST;
 
+            int hostLight = this.entityRenderDispatcher.getPackedLightCoords(livingHost, partialTick);
+
             poseStack.pushPose();
             poseStack.translate(offsetX, offsetY, offsetZ);
-            renderStaticHuggingGoblin("goblin_cling_" + entity.getId(), hostBodyYaw, poseStack, buffer, packedLight);
+            renderStaticHuggingGoblin("goblin_cling_" + entity.getId(), hostBodyYaw, poseStack, buffer, hostLight);
             poseStack.popPose();
             return;
         }
@@ -189,16 +243,22 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
         float headYaw = Mth.rotLerp(partialTick, entity.yHeadRotO, entity.yHeadRot);
         float headYawOffset = Mth.wrapDegrees(headYaw - bodyYaw);
         float headPitch = Mth.lerp(partialTick, entity.xRotO, entity.getXRot());
-        // 高潮 II 完全停步；高潮 I 仍可缓慢挪动并播放行走动画
         double horizStep = Math.hypot(entity.getX() - entity.xo, entity.getZ() - entity.zo);
         float rawWalkSpd = entity.walkAnimation.speed(partialTick);
         float walkSpd = climaxLevel2 ? 0.0F : Math.max(rawWalkSpd, (float) Math.min(1.0, horizStep * 4.5));
         float walkPos = entity.walkAnimation.position(partialTick);
-        boolean moving = !climaxLevel2 && (walkSpd > 0.015F || horizStep > 0.003 || entity.getDeltaMovement().horizontalDistanceSqr() > 0.0002);
-        String anim = moving ? "walk" : "idle";
+        boolean moving = computeSmoothMoving(entity, partialTick, climaxLevel2);
+        String anim;
+        if (!moving) {
+            anim = "idle";
+        } else if (state == GoblinEntity.STATE_POSSESSED_FLEE && !bodyCrouching && !climaxing) {
+            anim = "run";
+        } else {
+            anim = "walk";
+        }
         float swing = climaxLevel2 ? 0.0F : entity.getAttackAnim(partialTick);
 
-        // 2. 夺舍玩家离体后的身体（攻击或逃跑）：仅在身体数据非空时渲染，防止同步延迟闪现默认皮肤
+        // 2. 夺舍玩家离体后的身体（攻击或逃跑）
         if ((state == GoblinEntity.STATE_POSSESSED_ATTACK || state == GoblinEntity.STATE_POSSESSED_FLEE)
                 && !entity.getPossessedBodyStack().isEmpty()) {
             ItemStack possessedStack = entity.getPossessedBodyStack();
@@ -209,7 +269,8 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
                 bodyContents = BodyContents.createFresh("default", "-", "玩家身体", "");
             }
 
-            // 前方：被夺舍的玩家身体（手持玩家武器，高潮 I/II 表现与玩家一致）
+            float renderWalkSpd = !moving ? 0.0F : ("run".equals(anim) ? Math.max(walkSpd, 0.92F) : Math.max(walkSpd, 0.72F));
+
             poseStack.pushPose();
             if (climaxing) {
                 poseStack.mulPose(Axis.YP.rotationDegrees(shiverDeg));
@@ -225,7 +286,7 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
                     anim,
                     false,
                     0,
-                    Math.max(walkSpd, moving ? 0.72F : 0.0F),
+                    renderWalkSpd,
                     walkPos,
                     entity.getMainHandItem(),
                     swing,
@@ -237,14 +298,12 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
             );
             poseStack.popPose();
 
-            // 后方：双脚抬起呈坐姿抱在玩家背后、完全静止的小体型哥布林
             double rad = Math.toRadians(bodyYaw);
             poseStack.pushPose();
             poseStack.translate(Math.sin(rad) * HUG_BACK_DIST, bodyCrouching ? 0.26 : 0.42, -Math.cos(rad) * HUG_BACK_DIST);
             renderStaticHuggingGoblin("goblin_possessed_rider_" + entity.getId(), bodyYaw, poseStack, buffer, packedLight);
             poseStack.popPose();
 
-            // 渲染被抱走身体的头顶名称
             if (this.entityRenderDispatcher.distanceToSqr(entity) < 4096.0) {
                 String name = bodyContents.getEffectiveOverheadName();
                 if (name == null || name.isBlank()) {
@@ -268,7 +327,7 @@ public class GoblinRenderer extends EntityRenderer<GoblinEntity> {
                 headYawOffset,
                 headPitch,
                 false,
-                anim,
+                moving ? "walk" : "idle",
                 false,
                 0,
                 Math.max(walkSpd, moving ? 0.78F : 0.0F),

@@ -459,16 +459,29 @@ public class HollowBodyEntity extends Monster {
         }
     }
 
-    @Override
-    public boolean doHurtTarget(Entity target) {
-        if (!isGoblinControlled()) return false;
-        boolean hit = super.doHurtTarget(target);
-        if (hit && !this.level().isClientSide
-                && target instanceof ServerPlayer sp
+    public boolean isHalfHealthPlayerWithBody(@Nullable LivingEntity target) {
+        return target instanceof ServerPlayer sp
                 && sp.isAlive()
                 && !sp.isCreative()
                 && !sp.isSpectator()
-                && sp.getHealth() <= sp.getMaxHealth() * 0.5F) {
+                && sp.getData(YsmBodyMod.PLAYER_BODY).hasBody()
+                && !com.example.ysmbody.logic.BodyLogicHandler.isWearingHollowBody(sp)
+                && !com.example.ysmbody.logic.BodyLogicHandler.isHollowAbsorbClimaxSafe(sp)
+                && sp.getHealth() <= sp.getMaxHealth() * 0.5F;
+    }
+
+    @Override
+    public boolean doHurtTarget(Entity target) {
+        if (!isGoblinControlled()) return false;
+        // 目标已是半血以下的穿体玩家时不再进行近战攻击，直接脱离并投掷药水
+        if (!this.level().isClientSide && target instanceof ServerPlayer sp && isHalfHealthPlayerWithBody(sp)) {
+            separateFromGoblin(sp);
+            return false;
+        }
+        boolean hit = super.doHurtTarget(target);
+        if (hit && !this.level().isClientSide
+                && target instanceof ServerPlayer sp
+                && isHalfHealthPlayerWithBody(sp)) {
             separateFromGoblin(sp);
         }
         return hit;
@@ -664,6 +677,7 @@ public class HollowBodyEntity extends Monster {
 
     private static class HollowGoblinMeleeGoal extends MeleeAttackGoal {
         private final HollowBodyEntity hollow;
+        private int approachRepathTicks = 0;
 
         public HollowGoblinMeleeGoal(HollowBodyEntity hollow) {
             super(hollow, 1.15, true);
@@ -686,6 +700,29 @@ public class HollowBodyEntity extends Monster {
         @Override
         public boolean canContinueToUse() {
             return hollow.isGoblinControlled() && super.canContinueToUse();
+        }
+
+        @Override
+        public void tick() {
+            LivingEntity target = hollow.getTarget();
+            // 哥布林骑乘空体怪看见半血以下穿体玩家时：不再挥武器攻击，而是操控空体怪走入空体怪投药距离 (7.5格) 后脱离并立刻丢药水
+            if (target instanceof ServerPlayer sp && hollow.isHalfHealthPlayerWithBody(sp)) {
+                hollow.getLookControl().setLookAt(sp, 30.0F, 30.0F);
+                double distSq = hollow.distanceToSqr(sp);
+                if (distSq <= 56.25 && hollow.hasLineOfSight(sp)) {
+                    hollow.getNavigation().stop();
+                    hollow.separateFromGoblin(sp);
+                    return;
+                }
+                if (this.approachRepathTicks <= 0 || hollow.getNavigation().isDone()) {
+                    this.approachRepathTicks = 5;
+                    hollow.getNavigation().moveTo(sp, 1.15);
+                } else {
+                    this.approachRepathTicks--;
+                }
+                return;
+            }
+            super.tick();
         }
     }
 }

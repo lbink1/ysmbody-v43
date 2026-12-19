@@ -226,6 +226,33 @@ public class GoblinEntity extends Monster {
         this.setNoGravity(attached);
     }
 
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (DATA_STATE.equals(key)) {
+            boolean attached = isAttachedToHost();
+            this.noPhysics = attached;
+            this.setNoGravity(attached);
+            if (attached) {
+                this.setDeltaMovement(Vec3.ZERO);
+            }
+        }
+    }
+
+    @Override
+    public AABB getBoundingBoxForCulling() {
+        if (isAttachedToHost()) {
+            Entity host = this.level().getEntity(getHostEntityId());
+            if (host != null && host.isAlive()) {
+                return host.getBoundingBoxForCulling().inflate(1.2);
+            }
+        }
+        if (isPossessingBodyEntity()) {
+            return this.getBoundingBox().inflate(0.7, 1.2, 0.7);
+        }
+        return super.getBoundingBoxForCulling();
+    }
+
     public int getHostEntityId() {
         return this.entityData.get(DATA_HOST_ID);
     }
@@ -486,6 +513,7 @@ public class GoblinEntity extends Monster {
         this.hurtMarked = true;
 
         BodyLogicHandler.syncPostTrainState(player);
+        player.displayClientMessage(Component.empty(), true);
         player.serverLevel().playSound(null, player.blockPosition(),
                 SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, 1.0F, 1.15F);
     }
@@ -1495,7 +1523,35 @@ public class GoblinEntity extends Monster {
     @Override
     public void tick() {
         super.tick();
-        if (this.level().isClientSide || !(this.level() instanceof ServerLevel srvLevel)) {
+        if (this.level().isClientSide) {
+            if (isAttachedToHost()) {
+                this.noPhysics = true;
+                this.setNoGravity(true);
+                Entity host = this.level().getEntity(getHostEntityId());
+                if (host instanceof LivingEntity livingHost && livingHost.isAlive()) {
+                    float yaw = livingHost.yBodyRot;
+                    double rad = Math.toRadians(yaw);
+                    double tx = livingHost.getX() + Math.sin(rad) * 0.28;
+                    double ty = livingHost.getY();
+                    double tz = livingHost.getZ() - Math.cos(rad) * 0.28;
+                    this.setPosRaw(tx, ty, tz);
+                    this.xo = tx;
+                    this.yo = ty;
+                    this.zo = tz;
+                    this.xOld = tx;
+                    this.yOld = ty;
+                    this.zOld = tz;
+                    this.yBodyRot = yaw;
+                    this.yBodyRotO = yaw;
+                    this.yHeadRot = yaw;
+                    this.yHeadRotO = yaw;
+                    this.setDeltaMovement(Vec3.ZERO);
+                    this.fallDistance = 0.0F;
+                }
+            }
+            return;
+        }
+        if (!(this.level() instanceof ServerLevel srvLevel)) {
             return;
         }
 
@@ -1627,7 +1683,10 @@ public class GoblinEntity extends Monster {
             this.hostUuid = null;
             this.setHostEntityId(-1);
             this.setGoblinState(STATE_FREE);
-            if (host instanceof ServerPlayer sp) BodyLogicHandler.syncPostTrainState(sp);
+            if (host instanceof ServerPlayer sp) {
+                BodyLogicHandler.syncPostTrainState(sp);
+                sp.displayClientMessage(Component.empty(), true);
+            }
             return;
         }
         if (getHostEntityId() != player.getId()) {
@@ -1666,6 +1725,17 @@ public class GoblinEntity extends Monster {
 
         this.clingTicksRemaining--;
 
+        // 显示脱离哥布林的实时挣脱进度条（仅保留挣脱进度，不显示其他提示）
+        if (this.tickCount % 2 == 0) {
+            int pct = Math.min(99, (int) this.shakeProgress);
+            int filled = pct / 10;
+            String bar = "§a" + "■".repeat(filled) + "§8" + "■".repeat(10 - filled);
+            float sec = Math.max(0.0F, this.clingTicksRemaining / 20.0F);
+            player.displayClientMessage(Component.literal(
+                    String.format("§e挣脱进度 %s §f%d%% §7(%.1fs)", bar, pct, sec)
+            ), true);
+        }
+
         if (this.clingTicksRemaining <= 0) {
             this.setGoblinState(STATE_CONTROLLING_PLAYER);
             this.setPersistenceRequired();
@@ -1676,6 +1746,7 @@ public class GoblinEntity extends Monster {
             this.climaxAmp = 0;
             this.hostWanderYaw = player.getYRot();
             BodyLogicHandler.syncPostTrainState(player);
+            player.displayClientMessage(Component.empty(), true);
             srvLevel.playSound(null, player.blockPosition(),
                     SoundEvents.ELDER_GUARDIAN_CURSE, SoundSource.HOSTILE, 0.7F, 1.35F);
         }

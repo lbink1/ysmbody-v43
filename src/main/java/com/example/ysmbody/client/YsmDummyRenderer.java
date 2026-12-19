@@ -18,13 +18,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.entity.WalkAnimationState;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
@@ -36,7 +34,7 @@ public class YsmDummyRenderer {
         @Nullable
         Entity fakeVehicle = null;
         int frozenInitTicks = 0;
-        int lastWalkTick = Integer.MIN_VALUE;
+        int lastYsmClientTick = Integer.MIN_VALUE;
 
         DummyYsmPlayer(ClientLevel level, GameProfile profile) {
             super(level, profile);
@@ -65,8 +63,6 @@ public class YsmDummyRenderer {
     private static int nextDummyEntityId = -20000;
     private static Method getYsmRendererMethod;
     private static Method renderYsmPlayerMethod;
-    private static Field[] walkAnimFloatFields = null;
-    private static boolean walkAnimLookupDone = false;
     private static boolean initDone = false;
 
     private static void init() {
@@ -81,32 +77,6 @@ public class YsmDummyRenderer {
                     Player.class, float.class, float.class, PoseStack.class, MultiBufferSource.class, int.class
             );
         } catch (Throwable ignored) {
-        }
-    }
-
-    private static void copyWalkAnimationState(WalkAnimationState src, WalkAnimationState dst) {
-        if (!walkAnimLookupDone) {
-            walkAnimLookupDone = true;
-            try {
-                java.util.List<Field> floats = new java.util.ArrayList<>();
-                for (Field f : WalkAnimationState.class.getDeclaredFields()) {
-                    if (f.getType() == float.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
-                        f.setAccessible(true);
-                        floats.add(f);
-                    }
-                }
-                walkAnimFloatFields = floats.toArray(new Field[0]);
-            } catch (Throwable ignored) {
-                walkAnimFloatFields = new Field[0];
-            }
-        }
-        if (walkAnimFloatFields != null && walkAnimFloatFields.length > 0) {
-            try {
-                for (Field f : walkAnimFloatFields) {
-                    f.setFloat(dst, f.getFloat(src));
-                }
-            } catch (Throwable ignored) {
-            }
         }
     }
 
@@ -215,7 +185,7 @@ public class YsmDummyRenderer {
             return false;
         }
         try {
-            if (DUMMY_PLAYERS.size() > 64) {
+            if (DUMMY_PLAYERS.size() > 128) {
                 DUMMY_PLAYERS.clear();
             }
             String fullKey = instanceKey + "|" + contents.modelId() + "|" + contents.textureId();
@@ -243,6 +213,7 @@ public class YsmDummyRenderer {
             String animToPlay = extraAnim == null ? "" : extraAnim;
             boolean isCrouch = crouching || "sneak".equals(animToPlay);
             boolean wantsWalkMotion = false;
+            boolean wantsSprint = false;
             float effectiveWalkSpeed = 0.0F;
 
             if ("sit".equals(animToPlay) || "ride".equals(animToPlay)) {
@@ -281,14 +252,15 @@ public class YsmDummyRenderer {
                 dummy.setSwimming(false);
                 dummy.setSprinting(false);
                 wantsWalkMotion = !freezeAnimation;
-                effectiveWalkSpeed = walkSpeed > 0.01F ? walkSpeed : 0.65F;
+                effectiveWalkSpeed = walkSpeed > 0.01F ? walkSpeed : 0.68F;
                 animToPlay = "";
             } else if ("run".equals(animToPlay)) {
                 dummy.setPose(Pose.STANDING);
                 dummy.setSwimming(false);
                 dummy.setSprinting(true);
                 wantsWalkMotion = !freezeAnimation;
-                effectiveWalkSpeed = walkSpeed > 0.01F ? walkSpeed : 1.0F;
+                wantsSprint = true;
+                effectiveWalkSpeed = walkSpeed > 0.01F ? walkSpeed : 0.96F;
                 animToPlay = "";
             } else {
                 dummy.setPose(isCrouch ? Pose.CROUCHING : Pose.STANDING);
@@ -304,60 +276,65 @@ public class YsmDummyRenderer {
             }
             dummy.setShiftKeyDown(isCrouch);
 
-            // 同步真实移动位置、位移增量与 WalkAnimationState，使 YSM 的 query.ground_speed / is_moving / limbSwing 完整触发走路动画
-            int currentClientTick = sourceEntity != null ? sourceEntity.tickCount : (mc.player != null ? mc.player.tickCount : 0);
+            // 使用全局客户端单调时钟，确保 20 TPS 节奏驱动 YSM 动画状态机（不会因 120 FPS 每帧重复 tick 导致动作卡死或鬼畜）
+            int clientClockTick = mc.player != null
+                    ? mc.player.tickCount
+                    : (sourceEntity != null ? sourceEntity.tickCount : 0);
+            boolean tickAdvanced = (dummy.lastYsmClientTick != clientClockTick);
+            if (!freezeAnimation && tickAdvanced) {
+                dummy.lastYsmClientTick = clientClockTick;
+            }
+
             if (wantsWalkMotion) {
-                if (sourceEntity != null) {
-                    dummy.setPosRaw(sourceEntity.getX(), sourceEntity.getY(), sourceEntity.getZ());
-                    double rdx = sourceEntity.getX() - sourceEntity.xo;
-                    double rdy = sourceEntity.getY() - sourceEntity.yo;
-                    double rdz = sourceEntity.getZ() - sourceEntity.zo;
-                    double horiz = Math.hypot(rdx, rdz);
-                    if (horiz < 0.02) {
-                        // 网络插值帧间位置未变时补足前向位移，避免 YSM 走路动画断帧
-                        double synth = Math.max(0.13, Math.min(0.26, effectiveWalkSpeed * 0.22));
-                        double rad = Math.toRadians(yaw);
-                        rdx = -Math.sin(rad) * synth;
-                        rdz = Math.cos(rad) * synth;
-                    }
-                    dummy.xo = dummy.getX() - rdx;
-                    dummy.yo = dummy.getY() - rdy;
-                    dummy.zo = dummy.getZ() - rdz;
-                    dummy.setDeltaMovement(rdx, rdy, rdz);
-                    dummy.walkDist = sourceEntity.walkDist;
-                    dummy.walkDistO = sourceEntity.walkDistO;
-                    copyWalkAnimationState(sourceEntity.walkAnimation, dummy.walkAnimation);
-                } else {
-                    double synth = Math.max(0.14, Math.min(0.26, effectiveWalkSpeed * 0.22));
+                double baseX = sourceEntity != null ? sourceEntity.getX() : 0.0;
+                double baseY = sourceEntity != null ? sourceEntity.getY() : 0.0;
+                double baseZ = sourceEntity != null ? sourceEntity.getZ() : 0.0;
+
+                double rdx = sourceEntity != null ? (sourceEntity.getX() - sourceEntity.xo) : 0.0;
+                double rdy = sourceEntity != null ? (sourceEntity.getY() - sourceEntity.yo) : 0.0;
+                double rdz = sourceEntity != null ? (sourceEntity.getZ() - sourceEntity.zo) : 0.0;
+                double horiz = Math.hypot(rdx, rdz);
+                double minSynth = wantsSprint ? 0.24 : 0.16;
+                if (horiz < 0.05) {
+                    double synth = Math.max(minSynth, Math.min(0.28, effectiveWalkSpeed * 0.24));
                     double rad = Math.toRadians(yaw);
-                    double sdx = -Math.sin(rad) * synth;
-                    double sdz = Math.cos(rad) * synth;
-                    dummy.xo = 0.0;
-                    dummy.yo = 0.0;
-                    dummy.zo = 0.0;
-                    dummy.setPosRaw(sdx, 0.0, sdz);
-                    dummy.setDeltaMovement(sdx, 0.0, sdz);
-                    if (dummy.lastWalkTick != currentClientTick) {
-                        dummy.lastWalkTick = currentClientTick;
-                        dummy.walkAnimation.update(effectiveWalkSpeed, 0.4F);
-                    }
+                    rdx = -Math.sin(rad) * synth;
+                    rdz = Math.cos(rad) * synth;
+                    horiz = synth;
+                }
+
+                dummy.setPosRaw(baseX, baseY, baseZ);
+                dummy.xo = baseX - rdx;
+                dummy.yo = baseY - rdy;
+                dummy.zo = baseZ - rdz;
+                dummy.xOld = dummy.xo;
+                dummy.yOld = dummy.yo;
+                dummy.zOld = dummy.zo;
+                dummy.setDeltaMovement(rdx, rdy, rdz);
+
+                if (tickAdvanced) {
+                    float stepSpd = Math.min(1.0F, Math.max(wantsSprint ? 0.85F : 0.55F, effectiveWalkSpeed));
+                    dummy.walkAnimation.update(stepSpd, 0.4F);
+                    dummy.walkDistO = dummy.walkDist;
+                    dummy.walkDist += (float) horiz * 0.6F;
                 }
             } else {
-                if (sourceEntity != null) {
-                    dummy.setPosRaw(sourceEntity.getX(), sourceEntity.getY(), sourceEntity.getZ());
-                    dummy.xo = sourceEntity.getX();
-                    dummy.yo = sourceEntity.getY();
-                    dummy.zo = sourceEntity.getZ();
-                } else {
-                    dummy.setPosRaw(0.0, 0.0, 0.0);
-                    dummy.xo = 0.0;
-                    dummy.yo = 0.0;
-                    dummy.zo = 0.0;
-                }
+                double baseX = sourceEntity != null ? sourceEntity.getX() : 0.0;
+                double baseY = sourceEntity != null ? sourceEntity.getY() : 0.0;
+                double baseZ = sourceEntity != null ? sourceEntity.getZ() : 0.0;
+                dummy.setPosRaw(baseX, baseY, baseZ);
+                dummy.xo = baseX;
+                dummy.yo = baseY;
+                dummy.zo = baseZ;
+                dummy.xOld = baseX;
+                dummy.yOld = baseY;
+                dummy.zOld = baseZ;
                 dummy.setDeltaMovement(Vec3.ZERO);
-                dummy.walkAnimation.setSpeed(0.0F);
-                dummy.walkAnimation.update(0.0F, 1.0F);
-                dummy.walkAnimation.setSpeed(0.0F);
+                if (tickAdvanced || freezeAnimation) {
+                    dummy.walkAnimation.setSpeed(0.0F);
+                    dummy.walkAnimation.update(0.0F, 1.0F);
+                    dummy.walkAnimation.setSpeed(0.0F);
+                }
             }
 
             // Freeze at the exact captured frame tick (allow 4 init ticks so YSM sit/ride controller snaps into sitting pose, then freeze solid)
@@ -372,7 +349,7 @@ public class YsmDummyRenderer {
                 }
             } else {
                 dummy.frozenInitTicks = 0;
-                dummy.tickCount = currentClientTick;
+                dummy.tickCount = clientClockTick;
             }
 
             dummy.setYRot(yaw);
@@ -388,7 +365,16 @@ public class YsmDummyRenderer {
                 YsmBridge.ensureDefaultModelRef(dummy);
             }
             boolean effectiveFreeze = freezeAnimation && !settlingFrozenPose;
-            boolean loadedNonDefault = YsmBridge.updateClientPlayerYsm(dummy, contents.modelId(), contents.textureId(), animToPlay, effectiveFreeze ? 0.0F : partialTick, effectiveFreeze);
+            boolean shouldTickYsm = settlingFrozenPose || (!effectiveFreeze && tickAdvanced);
+            boolean loadedNonDefault = YsmBridge.updateClientPlayerYsm(
+                    dummy,
+                    contents.modelId(),
+                    contents.textureId(),
+                    animToPlay,
+                    effectiveFreeze ? 0.0F : partialTick,
+                    effectiveFreeze,
+                    shouldTickYsm
+            );
 
             Object renderer = getYsmRendererMethod.invoke(null);
             if (renderer != null) {
