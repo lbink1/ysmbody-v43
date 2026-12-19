@@ -14,6 +14,7 @@ import com.example.ysmbody.block.LoveJuiceCollectorBlockEntity;
 import com.example.ysmbody.entity.GoblinEntity;
 import com.example.ysmbody.entity.HollowBodyEntity;
 import com.example.ysmbody.entity.PodSeatEntity;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import com.example.ysmbody.item.AphrodisiacCharmItem;
 import com.example.ysmbody.item.ClarityCharmItem;
